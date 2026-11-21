@@ -27,6 +27,7 @@ import com.cloudwebrtc.webrtc.video.VideoCapturerInfo;
 import org.webrtc.Camera1Capturer;
 import org.webrtc.Camera2Capturer;
 import org.webrtc.CameraEnumerationAndroid;
+import org.webrtc.HighSpeedCamera2Capturer;
 
 import java.lang.reflect.Field;
 import java.util.List;
@@ -263,6 +264,14 @@ public class CameraUtils {
       result.success(null);
       return;
     }
+
+    if (info.capturer instanceof HighSpeedCamera2Capturer) {
+      // The high-speed session is not reachable from here; a tap is only a
+      // hint, so ignore it instead of failing.
+      Log.d(TAG, "[setFocusPoint] ignored for HighSpeedCamera2Capturer");
+      result.success(null);
+      return;
+    }
     resultError("setFocusPoint", "[setFocusPoint] Video capturer not compatible", result);
   }
 
@@ -364,6 +373,13 @@ public class CameraUtils {
               isTorchOn ? Camera.Parameters.FLASH_MODE_TORCH : Camera.Parameters.FLASH_MODE_OFF);
       params.setFocusAreas(null);
 
+      result.success(null);
+      return;
+    }
+
+    if (info.capturer instanceof HighSpeedCamera2Capturer) {
+      // See setFocusPoint: a tap is only a hint, so ignore it.
+      Log.d(TAG, "[setExposurePoint] ignored for HighSpeedCamera2Capturer");
       result.success(null);
       return;
     }
