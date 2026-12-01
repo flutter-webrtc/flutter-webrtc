@@ -65,7 +65,22 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
   // that exact object.
   private final Map<String, MediaStreamTrack> remoteTracksByReceiver =
       new ConcurrentHashMap<>();
-  final Map<String, RtpTransceiver> transceivers = new HashMap<>();
+  private final TransceiverIds<RtpTransceiver> transceiverIds =
+      new TransceiverIds<>(
+          new TransceiverIds.Reader<RtpTransceiver>() {
+            @Override
+            public String senderId(RtpTransceiver transceiver) {
+              return transceiver.getSender().id();
+            }
+
+            @Override
+            public String mid(RtpTransceiver transceiver) {
+              return transceiver.getMid();
+            }
+          });
+  // The transceiver onTrack reported for a receiver, by the receiver's id, until
+  // onAddTrack reports that receiver.
+  private final Map<String, RtpTransceiver> receivingTransceivers = new ConcurrentHashMap<>();
   private final StateProvider stateProvider;
   private final EventChannel eventChannel;
   private EventChannel.EventSink eventSink;
@@ -113,6 +128,8 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
     remoteStreams.clear();
     remoteTracks.clear();
     remoteTracksByReceiver.clear();
+    transceiverIds.clear();
+    receivingTransceivers.clear();
     // The data channels stay registered until dispose() so that their event
     // channel handlers can be released there. Closing the peer connection
     // already closes them.
@@ -220,17 +237,13 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
     }
   }
 
+  /**
+   * Finds a transceiver among the peer connection's current ones. The result
+   * works until the transceivers are read again, so it is used right away and
+   * never kept.
+   */
   RtpTransceiver getRtpTransceiverById(String id) {
-    RtpTransceiver transceiver = transceivers.get(id);
-    if (null == transceiver) {
-      List<RtpTransceiver> transceivers = peerConnection.getTransceivers();
-      for (RtpTransceiver t : transceivers) {
-        if (id.equals(t.getMid())) {
-          transceiver = t;
-        }
-      }
-    }
-    return transceiver;
+    return transceiverIds.find(id, peerConnection.getTransceivers());
   }
 
   RtpSender getRtpSenderById(String id) {
@@ -514,6 +527,8 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
 
   @Override
   public void onTrack(RtpTransceiver transceiver) {
+    // WebRTC calls this right before onAddTrack for the same receiver.
+    receivingTransceivers.put(transceiver.getReceiver().id(), transceiver);
   }
 
   @Override
@@ -575,16 +590,18 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
         stateProvider.onRemoteTrackAdded(id, streamId, receiverTrack);
       }
 
-      List<RtpTransceiver> transceivers = peerConnection.getTransceivers();
-      for (RtpTransceiver transceiver : transceivers) {
-        if (transceiver.getReceiver() != null && receiver.id().equals(transceiver.getReceiver().id())) {
-          String transceiverId = transceiver.getMid();
-          if (null == transceiverId) {
-            transceiverId = stateProvider.getNextStreamUUID();
-            this.transceivers.put(transceiverId,transceiver);
-          }
-          params.putMap("transceiver", transceiverToMap(transceiverId, transceiver));
+      // The transceiver comes from onTrack rather than
+      // peerConnection.getTransceivers(). This runs on the signaling thread, and
+      // reading the list here would dispose a transceiver that a method call is
+      // using on the platform thread.
+      RtpTransceiver transceiver = receivingTransceivers.remove(receiver.id());
+      if (transceiver != null) {
+        String transceiverId = transceiver.getMid();
+        if (null == transceiverId) {
+          transceiverId = stateProvider.getNextStreamUUID();
+          transceiverIds.put(transceiverId, transceiver);
         }
+        params.putMap("transceiver", transceiverToMap(transceiverId, transceiver));
       }
     }
     sendEvent(params);
@@ -1096,7 +1113,7 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
     if (null == transceiverId) {
       transceiverId = stateProvider.getNextStreamUUID();
     }
-    transceivers.put(transceiverId, transceiver);
+    transceiverIds.put(transceiverId, transceiver);
     result.success(transceiverToMap(transceiverId, transceiver));
   }
 
@@ -1111,7 +1128,7 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
     if (null == transceiverId) {
       transceiverId = stateProvider.getNextStreamUUID();
     }
-    transceivers.put(transceiverId, transceiver);
+    transceiverIds.put(transceiverId, transceiver);
     result.success(transceiverToMap(transceiverId, transceiver));
   }
 
@@ -1262,7 +1279,7 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
       String transceiverId = transceiver.getMid();
       if (null == transceiverId) {
         transceiverId = stateProvider.getNextStreamUUID();
-        this.transceivers.put(transceiverId,transceiver);
+        transceiverIds.put(transceiverId, transceiver);
       }
       transceiversParams.pushMap(new ConstraintsMap(transceiverToMap(transceiverId, transceiver)));
     }
