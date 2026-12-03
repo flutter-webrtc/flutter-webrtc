@@ -426,7 +426,8 @@ static void FlutterWebRTCApplyFieldTrials(void) {
     bypassVoiceProcessing:(BOOL)bypassVoiceProcessing
                  severity:(RTCLoggingSeverity)severity
               enableWARP:(BOOL)enableWARP
-        zeroPlayoutDelay:(BOOL)zeroPlayoutDelay {
+        zeroPlayoutDelay:(BOOL)zeroPlayoutDelay
+       macOSUseCoreAudio:(BOOL)macOSUseCoreAudio {
     // RTCSetMinDebugLogLevel(severity);
     [self initLoggerCallback:severity];
 
@@ -458,7 +459,11 @@ static void FlutterWebRTCApplyFieldTrials(void) {
         // iOS devices also require the AudioEngine ADM because the CoreAudio ADM
         // crashes when NSMicrophoneUsageDescription is absent (#2007, #2009).
         RTCAudioDeviceModuleType audioDeviceModuleType = RTCAudioDeviceModuleTypeAudioEngine;
-#if TARGET_OS_IOS && TARGET_OS_SIMULATOR
+#if TARGET_OS_OSX
+        if (macOSUseCoreAudio) {
+            audioDeviceModuleType = RTCAudioDeviceModuleTypePlatformDefault;
+        }
+#elif TARGET_OS_IOS && TARGET_OS_SIMULATOR
         // The AudioEngine ADM can expose a zero-rate input on the iOS Simulator.
         audioDeviceModuleType = RTCAudioDeviceModuleTypePlatformDefault;
 #endif
@@ -563,10 +568,19 @@ static void FlutterWebRTCApplyFieldTrials(void) {
       zeroPlayoutDelay = ((NSNumber*)options[@"zeroPlayoutDelay"]).boolValue;
     }
 
+    BOOL macOSUseCoreAudio = NO;
+#if TARGET_OS_OSX
+    NSNumber* useCoreAudio = options[@"macOSUseCoreAudio"];
+    if ([useCoreAudio isKindOfClass:[NSNumber class]]) {
+      macOSUseCoreAudio = useCoreAudio.boolValue;
+    }
+#endif
+
     [self initialize:networkIgnoreMask bypassVoiceProcessing:enableBypassVoiceProcessing
                      severity:severity
                      enableWARP:enableWARP
-                     zeroPlayoutDelay:zeroPlayoutDelay];
+                     zeroPlayoutDelay:zeroPlayoutDelay
+                    macOSUseCoreAudio:macOSUseCoreAudio];
     result(@"");
   } else if ([@"createPeerConnection" isEqualToString:call.method]) {
     NSDictionary* argsMap = call.arguments;
