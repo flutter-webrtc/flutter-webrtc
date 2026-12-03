@@ -1213,6 +1213,72 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
     result.success(params.toMap());
   }
 
+  public void rtpSenderSetFecProtection(String rtpSenderId, @Nullable Map<String, Object> fecProtection, Result result) {
+    RtpSender sender = getRtpSenderById(rtpSenderId);
+    if (sender == null) {
+      resultError("rtpSenderSetFecProtection", "sender is null", result);
+      return;
+    }
+    final RtpParameters parameters = sender.getParameters();
+    try {
+      parameters.fecProtection = fecProtectionFromMap(fecProtection);
+    } catch (IllegalArgumentException | ClassCastException e) {
+      resultError("rtpSenderSetFecProtection", "invalid fecProtection: " + e.getMessage(), result);
+      return;
+    }
+    if (!sender.setParameters(parameters)) {
+      resultError("rtpSenderSetFecProtection", "setParameters failed", result);
+      return;
+    }
+    result.success(null);
+  }
+
+  public void rtpSenderGetFecProtection(String rtpSenderId, Result result) {
+    RtpSender sender = getRtpSenderById(rtpSenderId);
+    if (sender == null) {
+      resultError("rtpSenderGetFecProtection", "sender is null", result);
+      return;
+    }
+    final RtpParameters.FecProtection fecProtection = sender.getParameters().fecProtection;
+    final Map<String, Object> response = new HashMap<>();
+    response.put("fecProtection", fecProtection == null ? null : fecProtectionToMap(fecProtection));
+    result.success(response);
+  }
+
+  @Nullable
+  private static RtpParameters.FecProtection fecProtectionFromMap(@Nullable Map<String, Object> map) {
+    if (map == null) {
+      return null;
+    }
+    final RtpParameters.FecProtectionMode mode =
+            RtpParameters.FecProtectionMode.valueOf(((String) map.get("mode")).toUpperCase(Locale.US));
+    final Number protectionFactor = (Number) map.get("protectionFactor");
+    final RtpParameters.FecProtection fecProtection = new RtpParameters.FecProtection(
+            mode, protectionFactor == null ? 0.0 : protectionFactor.doubleValue());
+    final Number keyFrameProtectionFactor = (Number) map.get("keyFrameProtectionFactor");
+    if (keyFrameProtectionFactor != null) {
+      fecProtection.keyFrameProtectionFactor = keyFrameProtectionFactor.doubleValue();
+    }
+    final Number maxFecFrames = (Number) map.get("maxFecFrames");
+    if (maxFecFrames != null) {
+      fecProtection.maxFecFrames = maxFecFrames.intValue();
+    }
+    return fecProtection;
+  }
+
+  private static Map<String, Object> fecProtectionToMap(RtpParameters.FecProtection fecProtection) {
+    final Map<String, Object> map = new HashMap<>();
+    map.put("mode", fecProtection.mode.name().toLowerCase(Locale.US));
+    map.put("protectionFactor", fecProtection.protectionFactor);
+    if (fecProtection.keyFrameProtectionFactor != null) {
+      map.put("keyFrameProtectionFactor", fecProtection.keyFrameProtectionFactor);
+    }
+    if (fecProtection.maxFecFrames != null) {
+      map.put("maxFecFrames", fecProtection.maxFecFrames);
+    }
+    return map;
+  }
+
   public void rtpSenderSetTrack(String rtpSenderId, MediaStreamTrack track, Result result, boolean replace) {
     RtpSender sender = getRtpSenderById(rtpSenderId);
     if (sender == null) {
