@@ -54,6 +54,11 @@ class WebRTC {
   /// "androidAudioConfiguration": an AndroidAudioConfiguration object mapped with toMap()
   ///
   /// "bypassVoiceProcessing": a boolean that bypasses the audio processing for the audio device.
+  /// "macOSUseCoreAudio": (macOS only) set to true to use the WebRTC-SDK
+  ///                      Core Audio device module. Defaults to false, which
+  ///                      selects AVAudioEngine. Set before the first WebRTC
+  ///                      operation initializes the plugin.
+  ///
   ///
   /// "androidUseHardwareAudioProcessing": (Android only) defaults to true. Set to false to leave
   ///                    the platform hardware AEC/NS off and let the WebRTC software APM handle
