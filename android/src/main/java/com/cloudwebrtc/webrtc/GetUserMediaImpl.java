@@ -347,7 +347,7 @@ public class GetUserMediaImpl {
      * @return String value of "facingMode" constraints in "GUM" or <tt>null</tt> if not specified.
      */
     private String getFacingMode(ConstraintsMap mediaConstraints) {
-        return mediaConstraints == null ? null : mediaConstraints.getString("facingMode");
+        return mediaConstraints == null ? null : mediaConstraints.getConstrainString("facingMode");
     }
 
     /**
@@ -359,7 +359,10 @@ public class GetUserMediaImpl {
     private String getSourceIdConstraint(ConstraintsMap mediaConstraints) {
         if (mediaConstraints != null
                 && mediaConstraints.hasKey("deviceId")) {
-            return mediaConstraints.getString("deviceId");
+            String deviceId = mediaConstraints.getConstrainString("deviceId");
+            if (deviceId != null) {
+                return deviceId;
+            }
         }
         if (mediaConstraints != null
                 && mediaConstraints.hasKey("optional")
