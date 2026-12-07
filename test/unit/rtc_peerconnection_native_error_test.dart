@@ -9,7 +9,8 @@ void main() {
     final details = RTCPeerConnectionNative.nativeErrorDetails({
       'event': 'nativeError',
       'where': 'onAddTrack',
-      'error': 'java.lang.IllegalStateException: RtpTransceiver has been disposed.',
+      'error':
+          'java.lang.IllegalStateException: RtpTransceiver has been disposed.',
       'stack': 'at org.webrtc.RtpTransceiver.checkRtpTransceiverExists',
     });
     final e = details.exception as PlatformException;

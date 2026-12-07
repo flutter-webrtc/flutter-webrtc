@@ -1,11 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart'
-    show
-        ErrorDescription,
-        FlutterError,
-        FlutterErrorDetails,
-        visibleForTesting;
+    show ErrorDescription, FlutterError, FlutterErrorDetails, visibleForTesting;
 import 'package:flutter/services.dart';
 
 import 'package:webrtc_interface/webrtc_interface.dart';
