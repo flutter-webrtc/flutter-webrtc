@@ -65,7 +65,14 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
   // that exact object.
   private final Map<String, MediaStreamTrack> remoteTracksByReceiver =
       new ConcurrentHashMap<>();
-  final Map<String, RtpTransceiver> transceivers = new HashMap<>();
+  // onAddTrack writes from the signaling thread while the method handlers
+  // read from the platform thread.
+  final Map<String, RtpTransceiver> transceivers = new ConcurrentHashMap<>();
+  // Unified Plan: the transceiver WebRTC hands to onTrack, by receiver id,
+  // for the onAddTrack that WebRTC calls right after it for the same
+  // receiver. That object is kept alive by WebRTC's JNI observer for the
+  // connection's life and is not in the lists getTransceivers() disposes.
+  private final Map<String, RtpTransceiver> trackTransceivers = new ConcurrentHashMap<>();
   private final StateProvider stateProvider;
   private final EventChannel eventChannel;
   private EventChannel.EventSink eventSink;
@@ -113,6 +120,7 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
     remoteStreams.clear();
     remoteTracks.clear();
     remoteTracksByReceiver.clear();
+    trackTransceivers.clear();
     // The data channels stay registered until dispose() so that their event
     // channel handlers can be released there. Closing the peer connection
     // already closes them.
@@ -514,6 +522,28 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
 
   @Override
   public void onTrack(RtpTransceiver transceiver) {
+    RtpReceiver receiver = transceiver.getReceiver();
+    if (receiver != null) {
+      trackTransceivers.put(receiver.id(), transceiver);
+    }
+  }
+
+  /**
+   * An error caught in a WebRTC callback (see SafePeerConnectionObserver):
+   * logged, and sent to Dart, which reports it through FlutterError.
+   */
+  void reportNativeError(String where, Throwable error) {
+    Log.e(TAG, "PeerConnection observer " + where + " failed", error);
+    try {
+      ConstraintsMap params = new ConstraintsMap();
+      params.putString("event", "nativeError");
+      params.putString("where", where);
+      params.putString("error", error.toString());
+      params.putString("stack", Log.getStackTraceString(error));
+      sendEvent(params);
+    } catch (Throwable e) {
+      Log.e(TAG, "PeerConnection observer could not report an error", e);
+    }
   }
 
   @Override
@@ -575,16 +605,19 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
         stateProvider.onRemoteTrackAdded(id, streamId, receiverTrack);
       }
 
-      List<RtpTransceiver> transceivers = peerConnection.getTransceivers();
-      for (RtpTransceiver transceiver : transceivers) {
-        if (transceiver.getReceiver() != null && receiver.id().equals(transceiver.getReceiver().id())) {
-          String transceiverId = transceiver.getMid();
-          if (null == transceiverId) {
-            transceiverId = stateProvider.getNextStreamUUID();
-            this.transceivers.put(transceiverId,transceiver);
-          }
-          params.putMap("transceiver", transceiverToMap(transceiverId, transceiver));
+      // The transceiver from onTrack, not peerConnection.getTransceivers():
+      // that call disposes the list a Dart getTransceivers/getReceivers on
+      // the platform thread may be reading at this moment (and the next
+      // such call disposes ours), which threw here on WebRTC's thread and
+      // made WebRTC abort the app.
+      RtpTransceiver transceiver = trackTransceivers.remove(receiver.id());
+      if (transceiver != null) {
+        String transceiverId = transceiver.getMid();
+        if (null == transceiverId) {
+          transceiverId = stateProvider.getNextStreamUUID();
+          this.transceivers.put(transceiverId,transceiver);
         }
+        params.putMap("transceiver", transceiverToMap(transceiverId, transceiver));
       }
     }
     sendEvent(params);
