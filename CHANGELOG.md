@@ -1,6 +1,10 @@
 
 # Changelog
 
+[Unreleased]
+
+* fix(android): apply `kotlin-android` through `pluginManager` so Flutter no longer warns that flutter_webrtc applies KGP when built-in Kotlin is active (#2173)
+
 [1.7.0] - 2026-11-27
 
 * feat: forward the selected candidate pair change on native platforms, with usernameFragment on ICE candidates (#2292)
