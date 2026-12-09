@@ -2630,10 +2630,20 @@ static void FlutterWebRTCApplyFieldTrials(void) {
   return params;
 }
 
+// The id is the sender id, see transceiverToMap. A mid is still accepted for callers that pass
+// one, as the id used to be the mid.
 - (RTCRtpTransceiver*)getRtpTransceiverById:(RTCPeerConnection*)peerConnection Id:(NSString*)Id {
-  for (RTCRtpTransceiver* transceiver in peerConnection.transceivers) {
-      NSString *mid = transceiver.mid ? transceiver.mid : @"";
-    if ([mid isEqualToString:Id]) {
+  if (Id.length == 0) {
+    return nil;
+  }
+  NSArray<RTCRtpTransceiver*>* transceivers = peerConnection.transceivers;
+  for (RTCRtpTransceiver* transceiver in transceivers) {
+    if ([transceiver.sender.senderId isEqualToString:Id]) {
+      return transceiver;
+    }
+  }
+  for (RTCRtpTransceiver* transceiver in transceivers) {
+    if ([transceiver.mid isEqualToString:Id]) {
       return transceiver;
     }
   }
@@ -2906,7 +2916,9 @@ static void FlutterWebRTCApplyFieldTrials(void) {
 - (NSDictionary*)transceiverToMap:(RTCRtpTransceiver*)transceiver {
   NSString* mid = transceiver.mid ? transceiver.mid : @"";
   NSDictionary* params = @{
-    @"transceiverId" : mid,
+    // The sender id is unique within the connection and never changes, unlike the mid, which
+    // only exists once setLocalDescription assigns it.
+    @"transceiverId" : transceiver.sender.senderId,
     @"mid" : mid,
     @"direction" : [self transceiverDirectionString:transceiver.direction],
     @"sender" : [self rtpSenderToMap:transceiver.sender],
