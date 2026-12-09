@@ -2918,7 +2918,7 @@ static void FlutterWebRTCApplyFieldTrials(void) {
   NSDictionary* params = @{
     // The sender id is unique within the connection and never changes, unlike the mid, which
     // only exists once setLocalDescription assigns it.
-    @"transceiverId" : transceiver.sender.senderId,
+    @"transceiverId" : transceiver.sender.senderId ?: @"",
     @"mid" : mid,
     @"direction" : [self transceiverDirectionString:transceiver.direction],
     @"sender" : [self rtpSenderToMap:transceiver.sender],

@@ -1051,7 +1051,8 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
     ConstraintsMap info = new ConstraintsMap();
     // The sender id is unique within the connection and never changes, unlike the mid, which only
     // exists once setLocalDescription assigns it.
-    info.putString("transceiverId", transceiver.getSender().id());
+    RtpSender sender = transceiver.getSender();
+    info.putString("transceiverId", sender != null ? sender.id() : "");
     if (transceiver.getMid() == null) {
       info.putString("mid", "");
     } else {
