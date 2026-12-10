@@ -115,10 +115,17 @@ class RTCRtpSenderNative extends RTCRtpSender {
     }
   }
 
+  /// Overrides the platform check of [setFecProtection] and
+  /// [getFecProtection] in tests; `null` uses the host platform.
+  @visibleForTesting
+  static bool? debugFecProtectionSupportedOverride;
+
   static void _checkFecProtectionSupported() {
-    if (!(WebRTC.platformIsAndroid ||
-        WebRTC.platformIsIOS ||
-        WebRTC.platformIsMacOS)) {
+    final supported = debugFecProtectionSupportedOverride ??
+        (WebRTC.platformIsAndroid ||
+            WebRTC.platformIsIOS ||
+            WebRTC.platformIsMacOS);
+    if (!supported) {
       throw UnsupportedError(
           'FEC protection is only supported on Android, iOS and macOS');
     }

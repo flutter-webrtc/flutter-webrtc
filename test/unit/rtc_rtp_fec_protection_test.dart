@@ -28,6 +28,7 @@ void main() {
   setUp(() {
     calls.clear();
     getResponse = null;
+    RTCRtpSenderNative.debugFecProtectionSupportedOverride = true;
     methodChannel.setMockMethodCallHandler((MethodCall methodCall) async {
       calls.add(methodCall);
       if (methodCall.method == 'rtpSenderGetFecProtection') {
@@ -38,6 +39,7 @@ void main() {
   });
 
   tearDown(() {
+    RTCRtpSenderNative.debugFecProtectionSupportedOverride = null;
     methodChannel.setMockMethodCallHandler(null);
   });
 
@@ -110,6 +112,28 @@ void main() {
       getResponse = {'fecProtection': null};
 
       expect(await Helper.getFecProtection(sender()), isNull);
+    });
+  });
+
+  group('unsupported platforms', () {
+    setUp(() {
+      RTCRtpSenderNative.debugFecProtectionSupportedOverride = false;
+    });
+
+    test('setFecProtection throws without calling the platform', () async {
+      await expectLater(
+        Helper.setFecProtection(sender(), const RTCRtpFecProtection()),
+        throwsUnsupportedError,
+      );
+      expect(calls, isEmpty);
+    });
+
+    test('getFecProtection throws without calling the platform', () async {
+      await expectLater(
+        Helper.getFecProtection(sender()),
+        throwsUnsupportedError,
+      );
+      expect(calls, isEmpty);
     });
   });
 }
