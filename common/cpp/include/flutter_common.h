@@ -110,6 +110,28 @@ inline std::vector<uint8_t> findVector(const EncodableMap& map,
   return std::vector<uint8_t>();
 }
 
+// A constraint's number, given as is or as its ideal value.
+inline EncodableValue getConstrainInt(const EncodableMap& constraints,
+                                      const std::string& key) {
+  EncodableValue value;
+  auto it = constraints.find(EncodableValue(key));
+  if (it != constraints.end()) {
+    if (TypeIs<int>(it->second)) {
+      return it->second;
+    }
+
+    if (TypeIs<EncodableMap>(it->second)) {
+      EncodableMap innerMap = GetValue<EncodableMap>(it->second);
+      auto it2 = innerMap.find(EncodableValue("ideal"));
+      if (it2 != innerMap.end() && TypeIs<int>(it2->second)) {
+        return it2->second;
+      }
+    }
+  }
+
+  return EncodableValue();
+}
+
 inline int64_t findLongInt(const EncodableMap& map, const std::string& key) {
   for (auto it : map) {
     if (key == GetValue<std::string>(it.first)) {
