@@ -7,6 +7,7 @@ import 'package:webrtc_interface/webrtc_interface.dart';
 
 import 'media_stream_track_impl.dart';
 import 'rtc_dtmf_sender_impl.dart';
+import 'rtc_rtp_fec_protection.dart';
 import 'utils.dart';
 
 class RTCRtpSenderNative extends RTCRtpSender {
@@ -77,6 +78,53 @@ class RTCRtpSenderNative extends RTCRtpSender {
       return response['result'];
     } on PlatformException catch (e) {
       throw 'Unable to RTCRtpSenderNative::setParameters: ${e.message}';
+    }
+  }
+
+  /// Sets the sender's FEC protection policy; `null` restores the default
+  /// adaptive protection.
+  Future<void> setFecProtection(RTCRtpFecProtection? protection) async {
+    _checkFecProtectionSupported();
+    try {
+      await WebRTC.invokeMethod('rtpSenderSetFecProtection', <String, dynamic>{
+        'peerConnectionId': _peerConnectionId,
+        'rtpSenderId': _id,
+        'fecProtection': protection?.toMap(),
+      });
+    } on PlatformException catch (e) {
+      throw 'Unable to RTCRtpSenderNative::setFecProtection: ${e.message}';
+    }
+  }
+
+  /// Returns the sender's FEC protection policy, `null` when none was set.
+  Future<RTCRtpFecProtection?> getFecProtection() async {
+    _checkFecProtectionSupported();
+    try {
+      final response = await WebRTC.invokeMethod<Map<dynamic, dynamic>, void>(
+          'rtpSenderGetFecProtection', <String, dynamic>{
+        'peerConnectionId': _peerConnectionId,
+        'rtpSenderId': _id,
+      });
+      final protection = response?['fecProtection'];
+      return protection == null
+          ? null
+          : RTCRtpFecProtection.fromMap(protection as Map<dynamic, dynamic>);
+    } on PlatformException catch (e) {
+      throw 'Unable to RTCRtpSenderNative::getFecProtection: ${e.message}';
+    }
+  }
+
+  /// Overrides the platform check of [setFecProtection] and
+  /// [getFecProtection] in tests; `null` uses the host platform.
+  @visibleForTesting
+  static bool? debugFecProtectionSupportedOverride;
+
+  static void _checkFecProtectionSupported() {
+    final supported = debugFecProtectionSupportedOverride ??
+        (WebRTC.platformIsMobile || WebRTC.platformIsDesktop);
+    if (!supported) {
+      throw UnsupportedError(
+          'FEC protection is only supported on Android, iOS, macOS, Windows and Linux');
     }
   }
 

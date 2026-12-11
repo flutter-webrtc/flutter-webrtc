@@ -15,6 +15,9 @@ A new flutter plugin project.
   s.source_files = 'flutter_webrtc/Sources/flutter_webrtc/**/*.{h,m,mm,cpp}'
   s.public_header_files = 'flutter_webrtc/Sources/flutter_webrtc/include/flutter_webrtc/**/*.h'
   s.dependency 'Flutter'
+  # CocoaPods trunk has been read-only since 2026-12-02, so 150.7871.09 is the
+  # last WebRTC-SDK release on it. Newer releases ship through Swift Package
+  # Manager only (see Package.swift).
   s.dependency 'WebRTC-SDK', '150.7871.09'
   s.ios.deployment_target = '13.0'
   s.static_framework = true

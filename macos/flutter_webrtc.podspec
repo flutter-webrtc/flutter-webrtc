@@ -17,6 +17,9 @@ A new flutter plugin project.
 
   s.dependency 'FlutterMacOS'
   s.weak_frameworks = 'ScreenCaptureKit'
+  # CocoaPods trunk has been read-only since 2026-12-02, so 150.7871.09 is the
+  # last WebRTC-SDK release on it. Newer releases ship through Swift Package
+  # Manager only (see Package.swift).
   s.dependency 'WebRTC-SDK', '150.7871.09'
   s.osx.deployment_target = '10.15'
   s.pod_target_xcconfig = {

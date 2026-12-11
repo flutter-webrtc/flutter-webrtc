@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:logger/logger.dart';
 
 import '../flutter_webrtc.dart';
+import 'native/rtc_rtp_sender_impl.dart';
 import 'native_logs_listener.dart';
 
 class Helper {
@@ -165,6 +166,30 @@ class Helper {
   ///
   static Future<MediaStream> openCamera(Map<String, dynamic> mediaConstraints) {
     return navigator.mediaDevices.getUserMedia(mediaConstraints);
+  }
+
+  /// Sets the FEC protection policy of a video [sender]; `null` restores the
+  /// default adaptive protection.
+  ///
+  /// Takes effect only when FEC was negotiated, e.g. FlexFEC after
+  /// `WebRTC.initialize(options: {'enableFlexFec': true})`. Changing it never
+  /// renegotiates. Android, iOS, macOS, Windows and Linux: throws
+  /// [UnsupportedError] on the web, which has no such API.
+  static Future<void> setFecProtection(
+          RTCRtpSender sender, RTCRtpFecProtection? protection) =>
+      _nativeSender(sender).setFecProtection(protection);
+
+  /// Returns the FEC protection policy of [sender], `null` when none was set.
+  ///
+  /// Same platform support as [setFecProtection].
+  static Future<RTCRtpFecProtection?> getFecProtection(RTCRtpSender sender) =>
+      _nativeSender(sender).getFecProtection();
+
+  static RTCRtpSenderNative _nativeSender(RTCRtpSender sender) {
+    if (sender is! RTCRtpSenderNative) {
+      throw UnsupportedError('FEC protection needs a native RTCRtpSender');
+    }
+    return sender;
   }
 
   /// Set the volume for Flutter native

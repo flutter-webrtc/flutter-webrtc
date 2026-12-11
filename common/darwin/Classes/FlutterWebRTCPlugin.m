@@ -166,6 +166,10 @@ static NSString* const kFlutterWebRTCFieldTrialZeroPlayoutDelayValue = @"min_ms:
 
 static BOOL gZeroPlayoutDelayEnabled = NO;
 
+// FlexFEC (flexfec-03) for video senders, opted into through the
+// `enableFlexFec` initialize() option. Receiving FlexFEC needs no trial.
+static BOOL gFlexFecEnabled = NO;
+
 static void FlutterWebRTCApplyFieldTrials(void) {
   // "Key/Value/" pairs. +configureFieldTrials: replaces the whole string and is
   // read when the factory creates its environment, so every trial has to be in
@@ -179,6 +183,11 @@ static void FlutterWebRTCApplyFieldTrials(void) {
   if (gZeroPlayoutDelayEnabled) {
     [fieldTrials appendFormat:@"%@/%@/", kFlutterWebRTCFieldTrialForcePlayoutDelay,
                               kFlutterWebRTCFieldTrialZeroPlayoutDelayValue];
+  }
+  if (gFlexFecEnabled) {
+    [fieldTrials appendFormat:@"%@/%@/%@/%@/", kRTCFieldTrialFlexFec03Key,
+                              kRTCFieldTrialEnabledValue, kRTCFieldTrialFlexFec03AdvertisedKey,
+                              kRTCFieldTrialEnabledValue];
   }
   // Replaces the deprecated RTCInitFieldTrialDictionary(), which set a
   // process-global instead (bugs.webrtc.org/42220378).
@@ -426,16 +435,19 @@ static void FlutterWebRTCApplyFieldTrials(void) {
     bypassVoiceProcessing:(BOOL)bypassVoiceProcessing
                  severity:(RTCLoggingSeverity)severity
               enableWARP:(BOOL)enableWARP
-        zeroPlayoutDelay:(BOOL)zeroPlayoutDelay {
+        zeroPlayoutDelay:(BOOL)zeroPlayoutDelay
+           enableFlexFec:(BOOL)enableFlexFec {
     // RTCSetMinDebugLogLevel(severity);
     [self initLoggerCallback:severity];
 
     if (!_peerConnectionFactory) {
         // Field trials have to be in place before the factory builds its transports,
         // so a later initialize: call cannot change them any more.
-        if (enableWARP != gWarpEnabled || zeroPlayoutDelay != gZeroPlayoutDelayEnabled) {
+        if (enableWARP != gWarpEnabled || zeroPlayoutDelay != gZeroPlayoutDelayEnabled ||
+            enableFlexFec != gFlexFecEnabled) {
           gWarpEnabled = enableWARP;
           gZeroPlayoutDelayEnabled = zeroPlayoutDelay;
+          gFlexFecEnabled = enableFlexFec;
           FlutterWebRTCApplyFieldTrials();
         }
 
@@ -563,10 +575,18 @@ static void FlutterWebRTCApplyFieldTrials(void) {
       zeroPlayoutDelay = ((NSNumber*)options[@"zeroPlayoutDelay"]).boolValue;
     }
 
+    // Let video senders negotiate FlexFEC. A field trial as well.
+    BOOL enableFlexFec = NO;
+    if (options[@"enableFlexFec"] != nil &&
+        [options[@"enableFlexFec"] isKindOfClass:[NSNumber class]]) {
+      enableFlexFec = ((NSNumber*)options[@"enableFlexFec"]).boolValue;
+    }
+
     [self initialize:networkIgnoreMask bypassVoiceProcessing:enableBypassVoiceProcessing
                      severity:severity
                      enableWARP:enableWARP
-                     zeroPlayoutDelay:zeroPlayoutDelay];
+                     zeroPlayoutDelay:zeroPlayoutDelay
+                     enableFlexFec:enableFlexFec];
     result(@"");
   } else if ([@"createPeerConnection" isEqualToString:call.method]) {
     NSDictionary* argsMap = call.arguments;
@@ -1607,6 +1627,49 @@ static void FlutterWebRTCApplyFieldTrials(void) {
     [sender setParameters:[self updateRtpParameters:sender.parameters with:parameters]];
 
     result(@{@"result" : @(YES)});
+  } else if ([@"rtpSenderSetFecProtection" isEqualToString:call.method] ||
+             [@"rtpSenderGetFecProtection" isEqualToString:call.method]) {
+    NSDictionary* argsMap = call.arguments;
+    NSString* peerConnectionId = argsMap[@"peerConnectionId"];
+    NSString* senderId = argsMap[@"rtpSenderId"];
+    RTCPeerConnection* peerConnection = self.peerConnections[peerConnectionId];
+    if (peerConnection == nil) {
+      result([FlutterError
+          errorWithCode:[NSString stringWithFormat:@"%@Failed", call.method]
+                message:[NSString stringWithFormat:@"Error: peerConnection not found!"]
+                details:nil]);
+      return;
+    }
+    RTCRtpSender* sender = [self getRtpSenderById:peerConnection Id:senderId];
+    if (sender == nil) {
+      result([FlutterError errorWithCode:[NSString stringWithFormat:@"%@Failed", call.method]
+                                 message:[NSString stringWithFormat:@"Error: sender not found!"]
+                                 details:nil]);
+      return;
+    }
+    if ([@"rtpSenderGetFecProtection" isEqualToString:call.method]) {
+      RTCRtpFecProtection* fecProtection = sender.parameters.fecProtection;
+      result(@{
+        @"fecProtection" : fecProtection != nil ? [self fecProtectionToMap:fecProtection]
+                                                : [NSNull null]
+      });
+      return;
+    }
+    id fecProtectionMap = argsMap[@"fecProtection"];
+    RTCRtpFecProtection* fecProtection = nil;
+    if (fecProtectionMap != nil && fecProtectionMap != [NSNull null]) {
+      fecProtection = [self fecProtectionFromMap:fecProtectionMap];
+      if (fecProtection == nil) {
+        result([FlutterError errorWithCode:[NSString stringWithFormat:@"%@Failed", call.method]
+                                   message:@"Error: invalid fecProtection!"
+                                   details:nil]);
+        return;
+      }
+    }
+    RTCRtpParameters* parameters = sender.parameters;
+    parameters.fecProtection = fecProtection;
+    [sender setParameters:parameters];
+    result(nil);
   } else if ([@"rtpSenderReplaceTrack" isEqualToString:call.method]) {
     NSDictionary* argsMap = call.arguments;
     NSString* peerConnectionId = argsMap[@"peerConnectionId"];
@@ -2803,6 +2866,64 @@ static void FlutterWebRTCApplyFieldTrials(void) {
     return @"medium";
   }
   return @"high";
+}
+
+- (nullable RTCRtpFecProtection*)fecProtectionFromMap:(NSDictionary*)map {
+  NSString* mode = map[@"mode"];
+  RTCRtpFecProtection* fecProtection = [[RTCRtpFecProtection alloc] init];
+  if ([mode isEqualToString:@"adaptive"]) {
+    fecProtection.mode = RTCRtpFecProtectionModeAdaptive;
+  } else if ([mode isEqualToString:@"fixed"]) {
+    fecProtection.mode = RTCRtpFecProtectionModeFixed;
+  } else if ([mode isEqualToString:@"minimum"]) {
+    fecProtection.mode = RTCRtpFecProtectionModeMinimum;
+  } else if ([mode isEqualToString:@"disabled"]) {
+    fecProtection.mode = RTCRtpFecProtectionModeDisabled;
+  } else {
+    return nil;
+  }
+  NSNumber* protectionFactor = map[@"protectionFactor"];
+  if ([protectionFactor isKindOfClass:[NSNumber class]]) {
+    fecProtection.protectionFactor = protectionFactor.doubleValue;
+  }
+  NSNumber* keyFrameProtectionFactor = map[@"keyFrameProtectionFactor"];
+  if ([keyFrameProtectionFactor isKindOfClass:[NSNumber class]]) {
+    fecProtection.keyFrameProtectionFactor = keyFrameProtectionFactor;
+  }
+  NSNumber* maxFecFrames = map[@"maxFecFrames"];
+  if ([maxFecFrames isKindOfClass:[NSNumber class]]) {
+    fecProtection.maxFecFrames = maxFecFrames;
+  }
+  return fecProtection;
+}
+
+- (NSDictionary*)fecProtectionToMap:(RTCRtpFecProtection*)fecProtection {
+  NSString* mode = @"adaptive";
+  switch (fecProtection.mode) {
+    case RTCRtpFecProtectionModeAdaptive:
+      mode = @"adaptive";
+      break;
+    case RTCRtpFecProtectionModeFixed:
+      mode = @"fixed";
+      break;
+    case RTCRtpFecProtectionModeMinimum:
+      mode = @"minimum";
+      break;
+    case RTCRtpFecProtectionModeDisabled:
+      mode = @"disabled";
+      break;
+  }
+  NSMutableDictionary* map = [@{
+    @"mode" : mode,
+    @"protectionFactor" : @(fecProtection.protectionFactor),
+  } mutableCopy];
+  if (fecProtection.keyFrameProtectionFactor != nil) {
+    map[@"keyFrameProtectionFactor"] = fecProtection.keyFrameProtectionFactor;
+  }
+  if (fecProtection.maxFecFrames != nil) {
+    map[@"maxFecFrames"] = fecProtection.maxFecFrames;
+  }
+  return map;
 }
 
 - (RTCRtpParameters*)updateRtpParameters:(RTCRtpParameters*)parameters

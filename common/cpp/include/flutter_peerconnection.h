@@ -140,6 +140,18 @@ class FlutterPeerConnection {
                               const EncodableMap& parameters,
                               std::unique_ptr<MethodResultProxy> result);
 
+  // Sets the sender-wide FEC protection policy. A null `fecProtection`
+  // restores the adaptive default.
+  void RtpSenderSetFecProtection(RTCPeerConnection* pc,
+                                 std::string rtpSenderId,
+                                 const EncodableValue& fecProtection,
+                                 std::unique_ptr<MethodResultProxy> result);
+
+  // Returns {"fecProtection": map or null} for the sender.
+  void RtpSenderGetFecProtection(RTCPeerConnection* pc,
+                                 std::string rtpSenderId,
+                                 std::unique_ptr<MethodResultProxy> result);
+
   void RtpTransceiverStop(RTCPeerConnection* pc,
                           std::string transceiverId,
                           std::unique_ptr<MethodResultProxy> result);

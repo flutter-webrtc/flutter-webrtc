@@ -881,6 +881,143 @@ void FlutterPeerConnection::RtpSenderSetParameters(
   result_ptr->Success(EncodableValue(map));
 }
 
+namespace {
+
+// Parses the map RTCRtpFecProtection.toMap() sends. Returns false and sets
+// `error` when a field has the wrong type or the mode is unknown.
+bool FecProtectionFromMap(const EncodableMap& map,
+                          scoped_refptr<RTCRtpFecProtection>& protection,
+                          std::string& error) {
+  const EncodableValue mode_value = findEncodableValue(map, "mode");
+  if (!TypeIs<std::string>(mode_value)) {
+    error = "mode is missing";
+    return false;
+  }
+  const std::string mode = GetValue<std::string>(mode_value);
+  RTCFecProtectionMode rtc_mode;
+  if (mode == "adaptive") {
+    rtc_mode = RTCFecProtectionMode::kAdaptive;
+  } else if (mode == "fixed") {
+    rtc_mode = RTCFecProtectionMode::kFixed;
+  } else if (mode == "minimum") {
+    rtc_mode = RTCFecProtectionMode::kMinimum;
+  } else if (mode == "disabled") {
+    rtc_mode = RTCFecProtectionMode::kDisabled;
+  } else {
+    error = "unknown mode " + mode;
+    return false;
+  }
+
+  protection = RTCRtpFecProtection::Create();
+  protection->set_mode(rtc_mode);
+  if (auto factor = maybeFindDouble(map, "protectionFactor")) {
+    protection->set_protection_factor(*factor);
+  }
+  if (auto factor = maybeFindDouble(map, "keyFrameProtectionFactor")) {
+    protection->set_key_frame_protection_factor(*factor);
+  }
+  const EncodableValue max_fec_frames = findEncodableValue(map, "maxFecFrames");
+  if (TypeIs<int32_t>(max_fec_frames)) {
+    protection->set_max_fec_frames(GetValue<int32_t>(max_fec_frames));
+  } else if (TypeIs<int64_t>(max_fec_frames)) {
+    protection->set_max_fec_frames(
+        static_cast<int>(GetValue<int64_t>(max_fec_frames)));
+  } else if (!max_fec_frames.IsNull()) {
+    error = "maxFecFrames is not an integer";
+    return false;
+  }
+  return true;
+}
+
+EncodableMap FecProtectionToMap(scoped_refptr<RTCRtpFecProtection> protection) {
+  EncodableMap map;
+  switch (protection->mode()) {
+    case RTCFecProtectionMode::kAdaptive:
+      map[EncodableValue("mode")] = EncodableValue("adaptive");
+      break;
+    case RTCFecProtectionMode::kFixed:
+      map[EncodableValue("mode")] = EncodableValue("fixed");
+      break;
+    case RTCFecProtectionMode::kMinimum:
+      map[EncodableValue("mode")] = EncodableValue("minimum");
+      break;
+    case RTCFecProtectionMode::kDisabled:
+      map[EncodableValue("mode")] = EncodableValue("disabled");
+      break;
+  }
+  map[EncodableValue("protectionFactor")] =
+      EncodableValue(protection->protection_factor());
+  if (protection->has_key_frame_protection_factor()) {
+    map[EncodableValue("keyFrameProtectionFactor")] =
+        EncodableValue(protection->key_frame_protection_factor());
+  }
+  if (protection->has_max_fec_frames()) {
+    map[EncodableValue("maxFecFrames")] =
+        EncodableValue(protection->max_fec_frames());
+  }
+  return map;
+}
+
+}  // namespace
+
+void FlutterPeerConnection::RtpSenderSetFecProtection(
+    RTCPeerConnection* pc,
+    std::string rtpSenderId,
+    const EncodableValue& fecProtection,
+    std::unique_ptr<MethodResultProxy> result) {
+  std::shared_ptr<MethodResultProxy> result_ptr(result.release());
+
+  auto sender = base_->GetRtpSenderById(pc, rtpSenderId);
+  if (nullptr == sender.get()) {
+    result_ptr->Error("rtpSenderSetFecProtection", "sender is null");
+    return;
+  }
+
+  scoped_refptr<RTCRtpFecProtection> protection;
+  if (TypeIs<EncodableMap>(fecProtection)) {
+    std::string error;
+    if (!FecProtectionFromMap(GetValue<EncodableMap>(fecProtection), protection,
+                              error)) {
+      result_ptr->Error("rtpSenderSetFecProtection",
+                        "invalid fecProtection: " + error);
+      return;
+    }
+  } else if (!fecProtection.IsNull()) {
+    result_ptr->Error("rtpSenderSetFecProtection",
+                      "invalid fecProtection: not a map");
+    return;
+  }
+
+  auto parameters = sender->parameters();
+  parameters->set_fec_protection(protection);
+  if (!sender->set_parameters(parameters)) {
+    result_ptr->Error("rtpSenderSetFecProtection", "setParameters failed");
+    return;
+  }
+  result_ptr->Success();
+}
+
+void FlutterPeerConnection::RtpSenderGetFecProtection(
+    RTCPeerConnection* pc,
+    std::string rtpSenderId,
+    std::unique_ptr<MethodResultProxy> result) {
+  std::shared_ptr<MethodResultProxy> result_ptr(result.release());
+
+  auto sender = base_->GetRtpSenderById(pc, rtpSenderId);
+  if (nullptr == sender.get()) {
+    result_ptr->Error("rtpSenderGetFecProtection", "sender is null");
+    return;
+  }
+
+  auto protection = sender->parameters()->fec_protection();
+  EncodableMap response;
+  response[EncodableValue("fecProtection")] =
+      protection.get() == nullptr
+          ? EncodableValue()
+          : EncodableValue(FecProtectionToMap(protection));
+  result_ptr->Success(EncodableValue(response));
+}
+
 void FlutterPeerConnection::RtpTransceiverStop(
     RTCPeerConnection* pc,
     std::string transceiverId,
