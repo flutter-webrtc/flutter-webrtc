@@ -119,7 +119,13 @@ function(_libwebrtc_extract_and_normalize zip_path dest_dir)
   file(REMOVE_RECURSE "${_staging}")
 endfunction()
 
-if(NOT EXISTS "${ZIPFILE}")
+set(LIBWEBRTC_DIR "${LIBWEBRTC_THIRD_PARTY_DIR}/libwebrtc")
+if(DEFINED ENV{FLUTTER_WEBRTC_LIBWEBRTC_DIR})
+  # A libwebrtc built elsewhere, like by a distribution, holding include/ and
+  # lib/ like the release does
+  set(LIBWEBRTC_DIR "$ENV{FLUTTER_WEBRTC_LIBWEBRTC_DIR}")
+  message(NOTICE "libwebrtc: using ${LIBWEBRTC_DIR}")
+elseif(NOT EXISTS "${ZIPFILE}")
   message(NOTICE "download: ${DOWNLOAD_URL}")
   file(MAKE_DIRECTORY "${LIBWEBRTC_THIRD_PARTY_DIR}/downloads")
   file(DOWNLOAD "${DOWNLOAD_URL}"
