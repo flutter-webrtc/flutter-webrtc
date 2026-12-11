@@ -82,7 +82,7 @@ class RTCRtpSenderNative extends RTCRtpSender {
   }
 
   /// Sets the sender's FEC protection policy; `null` restores the default
-  /// adaptive protection. Android, iOS and macOS only.
+  /// adaptive protection.
   Future<void> setFecProtection(RTCRtpFecProtection? protection) async {
     _checkFecProtectionSupported();
     try {
@@ -97,7 +97,6 @@ class RTCRtpSenderNative extends RTCRtpSender {
   }
 
   /// Returns the sender's FEC protection policy, `null` when none was set.
-  /// Android, iOS and macOS only.
   Future<RTCRtpFecProtection?> getFecProtection() async {
     _checkFecProtectionSupported();
     try {
@@ -122,12 +121,10 @@ class RTCRtpSenderNative extends RTCRtpSender {
 
   static void _checkFecProtectionSupported() {
     final supported = debugFecProtectionSupportedOverride ??
-        (WebRTC.platformIsAndroid ||
-            WebRTC.platformIsIOS ||
-            WebRTC.platformIsMacOS);
+        (WebRTC.platformIsMobile || WebRTC.platformIsDesktop);
     if (!supported) {
       throw UnsupportedError(
-          'FEC protection is only supported on Android, iOS and macOS');
+          'FEC protection is only supported on Android, iOS, macOS, Windows and Linux');
     }
   }
 

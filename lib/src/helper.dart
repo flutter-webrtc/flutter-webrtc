@@ -173,8 +173,8 @@ class Helper {
   ///
   /// Takes effect only when FEC was negotiated, e.g. FlexFEC after
   /// `WebRTC.initialize(options: {'enableFlexFec': true})`. Changing it never
-  /// renegotiates. Android, iOS and macOS only: throws [UnsupportedError] on
-  /// other platforms, including the web, which has no such API.
+  /// renegotiates. Android, iOS, macOS, Windows and Linux: throws
+  /// [UnsupportedError] on the web, which has no such API.
   static Future<void> setFecProtection(
           RTCRtpSender sender, RTCRtpFecProtection? protection) =>
       _nativeSender(sender).setFecProtection(protection);
