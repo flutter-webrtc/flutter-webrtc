@@ -67,4 +67,9 @@ abstract class DesktopCapturer {
 
   /// Updates the list of screen sources of the specified types
   Future<bool> updateSources({required List<SourceType> types});
+
+  /// Whether the system shows its own picker for the screen or window to
+  /// share, like the xdg-desktop-portal under Wayland. Sources can't be
+  /// listed then, and getDisplayMedia without a source asks through it.
+  Future<bool> systemPicksSource();
 }

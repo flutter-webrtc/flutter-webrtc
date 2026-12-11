@@ -447,6 +447,11 @@ void FlutterScreenCapture::GetDesktopSourceThumbnail(
   });
 }
 
+void FlutterScreenCapture::SystemPicksSource(
+    std::unique_ptr<MethodResultProxy> result) {
+  result->Success(EncodableValue(base_->desktop_device_->SystemPicksSource()));
+}
+
 void FlutterScreenCapture::GetDisplayMedia(
     const EncodableMap& constraints,
     std::unique_ptr<MethodResultProxy> result) {
@@ -573,40 +578,50 @@ void FlutterScreenCapture::GetDisplayMedia(
     video_constraints = GetValue<EncodableMap>(it->second);
   }
 
-  scoped_refptr<MediaSource> source = FindSource(source_id);
+  scoped_refptr<RTCDesktopCapturer> desktop_capturer;
+  // When the system picks the screen or window, like the xdg-desktop-portal
+  // under Wayland, a capture without a source asks the user through it.
+  if (source_id == "0" && base_->desktop_device_->SystemPicksSource()) {
+    RTCDesktopCapturerOptions options;
+    options.show_cursor = show_cursor;
+    desktop_capturer =
+        base_->desktop_device_->CreatePickedDesktopCapturer(options);
+  } else {
+    scoped_refptr<MediaSource> source = FindSource(source_id);
 
 #ifdef __linux__
-  // If the caller didn't specify a source (source_id == "0"), fall back to
-  // the first available screen. When a specific source_id was requested but
-  // isn't in the (possibly stale) cached list, rebuild the list and retry
-  // the match instead of silently capturing the wrong source.
-  // This fallback builds the list on the platform thread. That is safe on
-  // Linux, where enumerating windows does not wait on their message loops.
-  {
-    auto sources = SourcesSnapshot();
-    if (!source.get() && !sources.empty() && source_id == "0") {
-      source = sources.front();
+    // If the caller didn't specify a source (source_id == "0"), fall back to
+    // the first available screen. When a specific source_id was requested but
+    // isn't in the (possibly stale) cached list, rebuild the list and retry
+    // the match instead of silently capturing the wrong source.
+    // This fallback builds the list on the platform thread. That is safe on
+    // Linux, where enumerating windows does not wait on their message loops.
+    {
+      auto sources = SourcesSnapshot();
+      if (!source.get() && !sources.empty() && source_id == "0") {
+        source = sources.front();
+      }
     }
-  }
-  if (!source.get()) {
-    EncodableList types;
-    types.push_back(EncodableValue(std::string("screen")));
-    BuildDesktopSourcesList(types, true);
-    source = FindSource(source_id);
-    auto sources = SourcesSnapshot();
-    if (!source.get() && !sources.empty() && source_id == "0") {
-      source = sources.front();
+    if (!source.get()) {
+      EncodableList types;
+      types.push_back(EncodableValue(std::string("screen")));
+      BuildDesktopSourcesList(types, true);
+      source = FindSource(source_id);
+      auto sources = SourcesSnapshot();
+      if (!source.get() && !sources.empty() && source_id == "0") {
+        source = sources.front();
+      }
     }
-  }
 #endif
 
-  if (!source.get()) {
-    result->Error("Bad Arguments", "source not found!");
-    return;
-  }
+    if (!source.get()) {
+      result->Error("Bad Arguments", "source not found!");
+      return;
+    }
 
-  scoped_refptr<RTCDesktopCapturer> desktop_capturer =
-      base_->desktop_device_->CreateDesktopCapturer(source, show_cursor);
+    desktop_capturer =
+        base_->desktop_device_->CreateDesktopCapturer(source, show_cursor);
+  }
 
   if (!desktop_capturer.get()) {
     result->Error("Bad Arguments", "CreateDesktopCapturer failed!");

@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter/services.dart';
+
 import '../desktop_capturer.dart';
 import 'event_channel.dart';
 import 'utils.dart';
@@ -160,6 +162,17 @@ class DesktopCapturerNative extends DesktopCapturer {
       _sources[desktopSource.id] = desktopSource;
     }
     return _sources.values.toList();
+  }
+
+  @override
+  Future<bool> systemPicksSource() async {
+    try {
+      return await WebRTC.invokeMethod<bool, void>('systemPicksSource') ??
+          false;
+    } on MissingPluginException {
+      // Platforms without a system picker don't implement it
+      return false;
+    }
   }
 
   @override
