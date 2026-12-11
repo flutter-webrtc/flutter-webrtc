@@ -40,16 +40,20 @@ jobs:
     steps:
       - uses: actions/checkout@v2
       # The WebRTC-SDK version is pinned in both podspecs and both Package.swift
-      # binary targets. Fail if any of the four drift apart.
+      # binary targets. CocoaPods trunk is read-only since 2026-12-02, so the
+      # podspecs stay on the last release published there while Swift Package
+      # Manager moves on. Fail if the two podspecs or the two Package.swift
+      # files drift apart.
       - name: Check WebRTC-SDK versions match
         run: |
-          versions=$(
-            grep -h "s.dependency 'WebRTC-SDK'" ios/flutter_webrtc.podspec macos/flutter_webrtc.podspec | grep -oE "[0-9]+\.[0-9]+\.[0-9]+"
-            grep -h "webrtc-sdk/Specs/releases/download" ios/flutter_webrtc/Package.swift macos/flutter_webrtc/Package.swift | grep -oE "[0-9]+\.[0-9]+\.[0-9]+"
-          )
-          echo "$versions"
-          test "$(echo "$versions" | wc -l)" -eq 4
-          test "$(echo "$versions" | sort -u | wc -l)" -eq 1
+          pods=$(grep -h "s.dependency 'WebRTC-SDK'" ios/flutter_webrtc.podspec macos/flutter_webrtc.podspec | grep -oE "[0-9]+\.[0-9]+\.[0-9]+")
+          spm=$(grep -h "webrtc-sdk/Specs/releases/download" ios/flutter_webrtc/Package.swift macos/flutter_webrtc/Package.swift | grep -oE "[0-9]+\.[0-9]+\.[0-9]+")
+          echo "CocoaPods: $pods"
+          echo "Swift Package Manager: $spm"
+          test "$(echo "$pods" | wc -l)" -eq 2
+          test "$(echo "$pods" | sort -u | wc -l)" -eq 1
+          test "$(echo "$spm" | wc -l)" -eq 2
+          test "$(echo "$spm" | sort -u | wc -l)" -eq 1
 
   build-for-android:
     name: Build for Flutter Android
