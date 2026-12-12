@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flutter_webrtc/src/native/rtc_rtp_receiver_impl.dart';
@@ -40,5 +41,27 @@ void main() {
 
     expect(receiver.track?.id, 'track-1');
     expect(receiver.track?.kind, 'audio');
+  });
+
+  test('getStats of a receiver without a track does not ask the platform',
+      () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    const channel = MethodChannel('FlutterWebRTC.Method');
+    final calls = <String>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      calls.add(call.method);
+      return <dynamic, dynamic>{'stats': <dynamic>[]};
+    });
+    addTearDown(() => TestDefaultBinaryMessengerBinding
+        .instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, null));
+
+    final receiver = RTCRtpReceiverNative.fromMap(
+        receiverMap(<dynamic, dynamic>{}),
+        peerConnectionId: 'pc-1');
+
+    expect(await receiver.getStats(), isEmpty);
+    expect(calls, isNot(contains('getStats')));
   });
 }

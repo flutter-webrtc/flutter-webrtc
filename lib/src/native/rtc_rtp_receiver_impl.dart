@@ -32,10 +32,13 @@ class RTCRtpReceiverNative extends RTCRtpReceiver {
 
   @override
   Future<List<StatsReport>> getStats() async {
+    // Without a track id the platforms report the whole connection.
+    final trackId = _track?.id;
+    if (trackId == null) return <StatsReport>[];
     try {
       final response = await WebRTC.invokeMethod('getStats', <String, dynamic>{
         'peerConnectionId': _peerConnectionId,
-        if (track != null) 'trackId': track!.id,
+        'trackId': trackId,
       });
       var stats = <StatsReport>[];
       if (response != null) {
