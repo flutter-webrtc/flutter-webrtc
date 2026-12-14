@@ -28,7 +28,6 @@ void main() {
   setUp(() {
     calls.clear();
     getResponse = null;
-    RTCRtpSenderNative.debugFecProtectionSupportedOverride = true;
     methodChannel.setMockMethodCallHandler((MethodCall methodCall) async {
       calls.add(methodCall);
       if (methodCall.method == 'rtpSenderGetFecProtection') {
@@ -39,7 +38,6 @@ void main() {
   });
 
   tearDown(() {
-    RTCRtpSenderNative.debugFecProtectionSupportedOverride = null;
     methodChannel.setMockMethodCallHandler(null);
   });
 
@@ -115,25 +113,61 @@ void main() {
     });
   });
 
-  group('unsupported platforms', () {
-    setUp(() {
-      RTCRtpSenderNative.debugFecProtectionSupportedOverride = false;
-    });
+  group('validation', () {
+    for (final entry in <String, RTCRtpFecProtection>{
+      'protectionFactor above 1': const RTCRtpFecProtection(
+          mode: RTCFecProtectionMode.fixed, protectionFactor: 1.5),
+      'negative protectionFactor':
+          const RTCRtpFecProtection(protectionFactor: -0.1),
+      'NaN protectionFactor': const RTCRtpFecProtection(
+          mode: RTCFecProtectionMode.fixed, protectionFactor: double.nan),
+      'keyFrameProtectionFactor above 1':
+          const RTCRtpFecProtection(keyFrameProtectionFactor: 2.0),
+      'maxFecFrames of 0': const RTCRtpFecProtection(maxFecFrames: 0),
+      'maxFecFrames that wraps to 1 in 32 bits':
+          const RTCRtpFecProtection(maxFecFrames: 0x100000001),
+    }.entries) {
+      test('rejects ${entry.key} without calling the platform', () async {
+        await expectLater(
+          Helper.setFecProtection(sender(), entry.value),
+          throwsArgumentError,
+        );
+        expect(calls, isEmpty);
+      });
+    }
 
-    test('setFecProtection throws without calling the platform', () async {
-      await expectLater(
-        Helper.setFecProtection(sender(), const RTCRtpFecProtection()),
-        throwsUnsupportedError,
+    test('accepts the range limits', () async {
+      await Helper.setFecProtection(
+        sender(),
+        const RTCRtpFecProtection(
+          mode: RTCFecProtectionMode.fixed,
+          protectionFactor: 1.0,
+          keyFrameProtectionFactor: 0.0,
+          maxFecFrames: 6,
+        ),
       );
+      expect(calls, hasLength(1));
+    });
+  });
+
+  group('non-native senders', () {
+    test('setFecProtection fails through the returned future', () async {
+      final future =
+          Helper.setFecProtection(_FakeSender(), const RTCRtpFecProtection());
+      await expectLater(future, throwsUnsupportedError);
       expect(calls, isEmpty);
     });
 
-    test('getFecProtection throws without calling the platform', () async {
-      await expectLater(
-        Helper.getFecProtection(sender()),
-        throwsUnsupportedError,
-      );
+    test('getFecProtection fails through the returned future', () async {
+      final future = Helper.getFecProtection(_FakeSender());
+      await expectLater(future, throwsUnsupportedError);
       expect(calls, isEmpty);
     });
   });
+}
+
+// Stands in for the web sender, which has no FEC protection API.
+class _FakeSender implements RTCRtpSender {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

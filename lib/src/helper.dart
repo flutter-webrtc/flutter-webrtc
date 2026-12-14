@@ -176,13 +176,14 @@ class Helper {
   /// renegotiates. Android, iOS, macOS, Windows and Linux: throws
   /// [UnsupportedError] on the web, which has no such API.
   static Future<void> setFecProtection(
-          RTCRtpSender sender, RTCRtpFecProtection? protection) =>
+          RTCRtpSender sender, RTCRtpFecProtection? protection) async =>
       _nativeSender(sender).setFecProtection(protection);
 
   /// Returns the FEC protection policy of [sender], `null` when none was set.
   ///
   /// Same platform support as [setFecProtection].
-  static Future<RTCRtpFecProtection?> getFecProtection(RTCRtpSender sender) =>
+  static Future<RTCRtpFecProtection?> getFecProtection(
+          RTCRtpSender sender) async =>
       _nativeSender(sender).getFecProtection();
 
   static RTCRtpSenderNative _nativeSender(RTCRtpSender sender) {

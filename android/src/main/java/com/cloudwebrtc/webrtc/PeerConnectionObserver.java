@@ -1250,8 +1250,12 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
     if (map == null) {
       return null;
     }
+    final Object modeValue = map.get("mode");
+    if (!(modeValue instanceof String)) {
+      throw new IllegalArgumentException("mode is missing");
+    }
     final RtpParameters.FecProtectionMode mode =
-            RtpParameters.FecProtectionMode.valueOf(((String) map.get("mode")).toUpperCase(Locale.US));
+            RtpParameters.FecProtectionMode.valueOf(((String) modeValue).toUpperCase(Locale.US));
     final Number protectionFactor = (Number) map.get("protectionFactor");
     final RtpParameters.FecProtection fecProtection = new RtpParameters.FecProtection(
             mode, protectionFactor == null ? 0.0 : protectionFactor.doubleValue());

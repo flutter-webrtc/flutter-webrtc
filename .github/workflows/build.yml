@@ -54,6 +54,10 @@ jobs:
           test "$(echo "$pods" | sort -u | wc -l)" -eq 1
           test "$(echo "$spm" | wc -l)" -eq 2
           test "$(echo "$spm" | sort -u | wc -l)" -eq 1
+          checksums=$(grep -hoE 'checksum: "[0-9a-f]{64}"' ios/flutter_webrtc/Package.swift macos/flutter_webrtc/Package.swift)
+          echo "Swift Package Manager checksums: $checksums"
+          test "$(echo "$checksums" | wc -l)" -eq 2
+          test "$(echo "$checksums" | sort -u | wc -l)" -eq 1
 
   build-for-android:
     name: Build for Flutter Android

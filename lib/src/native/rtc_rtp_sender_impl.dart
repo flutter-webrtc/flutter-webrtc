@@ -83,8 +83,11 @@ class RTCRtpSenderNative extends RTCRtpSender {
 
   /// Sets the sender's FEC protection policy; `null` restores the default
   /// adaptive protection.
+  ///
+  /// Throws an [ArgumentError] for values out of range, before reaching the
+  /// platform, so every platform rejects them the same way.
   Future<void> setFecProtection(RTCRtpFecProtection? protection) async {
-    _checkFecProtectionSupported();
+    if (protection != null) _checkFecProtection(protection);
     try {
       await WebRTC.invokeMethod('rtpSenderSetFecProtection', <String, dynamic>{
         'peerConnectionId': _peerConnectionId,
@@ -98,7 +101,6 @@ class RTCRtpSenderNative extends RTCRtpSender {
 
   /// Returns the sender's FEC protection policy, `null` when none was set.
   Future<RTCRtpFecProtection?> getFecProtection() async {
-    _checkFecProtectionSupported();
     try {
       final response = await WebRTC.invokeMethod<Map<dynamic, dynamic>, void>(
           'rtpSenderGetFecProtection', <String, dynamic>{
@@ -114,17 +116,24 @@ class RTCRtpSenderNative extends RTCRtpSender {
     }
   }
 
-  /// Overrides the platform check of [setFecProtection] and
-  /// [getFecProtection] in tests; `null` uses the host platform.
-  @visibleForTesting
-  static bool? debugFecProtectionSupportedOverride;
-
-  static void _checkFecProtectionSupported() {
-    final supported = debugFecProtectionSupportedOverride ??
-        (WebRTC.platformIsMobile || WebRTC.platformIsDesktop);
-    if (!supported) {
-      throw UnsupportedError(
-          'FEC protection is only supported on Android, iOS, macOS, Windows and Linux');
+  // The constructor only asserts the ranges, so release builds would pass bad
+  // values to native code, which also narrows maxFecFrames to 32 bits.
+  static void _checkFecProtection(RTCRtpFecProtection protection) {
+    bool isFactor(double value) => value >= 0.0 && value <= 1.0;
+    if (!isFactor(protection.protectionFactor)) {
+      throw ArgumentError.value(protection.protectionFactor, 'protectionFactor',
+          'must be between 0.0 and 1.0');
+    }
+    final keyFrameProtectionFactor = protection.keyFrameProtectionFactor;
+    if (keyFrameProtectionFactor != null &&
+        !isFactor(keyFrameProtectionFactor)) {
+      throw ArgumentError.value(keyFrameProtectionFactor,
+          'keyFrameProtectionFactor', 'must be between 0.0 and 1.0');
+    }
+    final maxFecFrames = protection.maxFecFrames;
+    if (maxFecFrames != null && (maxFecFrames < 1 || maxFecFrames > 6)) {
+      throw ArgumentError.value(
+          maxFecFrames, 'maxFecFrames', 'must be between 1 and 6');
     }
   }
 

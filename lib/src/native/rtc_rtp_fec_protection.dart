@@ -20,19 +20,15 @@ enum RTCFecProtectionMode {
 /// Non-standard, sender-wide FEC protection policy for a video sender.
 ///
 /// Native platforms only: browsers have no equivalent, so it is not part of
-/// `RTCRtpParameters`. Set it with `Helper.setFecProtection`.
+/// `RTCRtpParameters`. Set it with `Helper.setFecProtection`, which throws an
+/// [ArgumentError] for values out of the ranges documented below.
 class RTCRtpFecProtection {
   const RTCRtpFecProtection({
     this.mode = RTCFecProtectionMode.adaptive,
     this.protectionFactor = 0.0,
     this.keyFrameProtectionFactor,
     this.maxFecFrames,
-  })  : assert(protectionFactor >= 0.0 && protectionFactor <= 1.0),
-        assert(keyFrameProtectionFactor == null ||
-            (keyFrameProtectionFactor >= 0.0 &&
-                keyFrameProtectionFactor <= 1.0)),
-        assert(
-            maxFecFrames == null || (maxFecFrames >= 1 && maxFecFrames <= 6));
+  });
 
   /// Creates a policy from the map the native side returns.
   factory RTCRtpFecProtection.fromMap(Map<dynamic, dynamic> map) {

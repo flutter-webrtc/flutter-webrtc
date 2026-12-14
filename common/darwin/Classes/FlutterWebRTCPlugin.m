@@ -1658,7 +1658,9 @@ static void FlutterWebRTCApplyFieldTrials(void) {
     id fecProtectionMap = argsMap[@"fecProtection"];
     RTCRtpFecProtection* fecProtection = nil;
     if (fecProtectionMap != nil && fecProtectionMap != [NSNull null]) {
-      fecProtection = [self fecProtectionFromMap:fecProtectionMap];
+      if ([fecProtectionMap isKindOfClass:[NSDictionary class]]) {
+        fecProtection = [self fecProtectionFromMap:fecProtectionMap];
+      }
       if (fecProtection == nil) {
         result([FlutterError errorWithCode:[NSString stringWithFormat:@"%@Failed", call.method]
                                    message:@"Error: invalid fecProtection!"
@@ -1668,7 +1670,21 @@ static void FlutterWebRTCApplyFieldTrials(void) {
     }
     RTCRtpParameters* parameters = sender.parameters;
     parameters.fecProtection = fecProtection;
+    // -setParameters: returns nothing and only logs a failure, e.g. for an
+    // audio sender or an out of range value, so read the policy back.
     [sender setParameters:parameters];
+    RTCRtpFecProtection* applied = sender.parameters.fecProtection;
+    BOOL matches =
+        fecProtection == nil
+            ? applied == nil
+            : applied != nil && [[self fecProtectionToMap:applied]
+                                    isEqualToDictionary:[self fecProtectionToMap:fecProtection]];
+    if (!matches) {
+      result([FlutterError errorWithCode:[NSString stringWithFormat:@"%@Failed", call.method]
+                                 message:@"Error: setParameters failed!"
+                                 details:nil]);
+      return;
+    }
     result(nil);
   } else if ([@"rtpSenderReplaceTrack" isEqualToString:call.method]) {
     NSDictionary* argsMap = call.arguments;
@@ -2870,6 +2886,9 @@ static void FlutterWebRTCApplyFieldTrials(void) {
 
 - (nullable RTCRtpFecProtection*)fecProtectionFromMap:(NSDictionary*)map {
   NSString* mode = map[@"mode"];
+  if (![mode isKindOfClass:[NSString class]]) {
+    return nil;
+  }
   RTCRtpFecProtection* fecProtection = [[RTCRtpFecProtection alloc] init];
   if ([mode isEqualToString:@"adaptive"]) {
     fecProtection.mode = RTCRtpFecProtectionModeAdaptive;

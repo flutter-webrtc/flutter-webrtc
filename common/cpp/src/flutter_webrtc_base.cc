@@ -23,11 +23,6 @@ const char kFieldTrialForcePlayoutDelayKey[] = "WebRTC-ForcePlayoutDelay";
 // flag: pin both ends of the playout delay to 0 ms.
 const char kFieldTrialZeroPlayoutDelayValue[] = "min_ms:0,max_ms:0";
 
-// FlexFEC (flexfec-03) for video senders, opted into through the
-// `enableFlexFec` initialize() option. Receiving FlexFEC needs no trial.
-const char kFieldTrialFlexFec03Key[] = "WebRTC-FlexFEC-03";
-const char kFieldTrialFlexFec03AdvertisedKey[] = "WebRTC-FlexFEC-03-Advertised";
-
 // Builds a "Key/Value/" field trial entry.
 static std::string FieldTrial(const std::string& key,
                               const std::string& value) {
@@ -78,9 +73,11 @@ void FlutterWebRTCBase::EnsureWebRTCInitialized(bool enable_warp,
                                       kFieldTrialZeroPlayoutDelayValue));
   }
   if (enable_flexfec) {
-    field_trials.push_back(EnabledFieldTrial(kFieldTrialFlexFec03Key));
+    // FlexFEC (flexfec-03) for video senders, opted into through the
+    // `enableFlexFec` initialize() option. Receiving FlexFEC needs no trial.
+    field_trials.push_back(EnabledFieldTrial(kRTCFieldTrialFlexFec03Key));
     field_trials.push_back(
-        EnabledFieldTrial(kFieldTrialFlexFec03AdvertisedKey));
+        EnabledFieldTrial(kRTCFieldTrialFlexFec03AdvertisedKey));
   }
 
   if (field_trials.empty()) {
