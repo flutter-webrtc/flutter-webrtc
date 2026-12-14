@@ -48,7 +48,8 @@ FlutterWebRTCBase::~FlutterWebRTCBase() {
 }
 
 void FlutterWebRTCBase::EnsureWebRTCInitialized(bool enable_warp,
-                                                bool zero_playout_delay) {
+                                                bool zero_playout_delay,
+                                                bool enable_flexfec) {
   if (webrtc_initialized_) {
     return;
   }
@@ -70,6 +71,13 @@ void FlutterWebRTCBase::EnsureWebRTCInitialized(bool enable_warp,
   if (zero_playout_delay) {
     field_trials.push_back(FieldTrial(kFieldTrialForcePlayoutDelayKey,
                                       kFieldTrialZeroPlayoutDelayValue));
+  }
+  if (enable_flexfec) {
+    // FlexFEC (flexfec-03) for video senders, opted into through the
+    // `enableFlexFec` initialize() option. Receiving FlexFEC needs no trial.
+    field_trials.push_back(EnabledFieldTrial(kRTCFieldTrialFlexFec03Key));
+    field_trials.push_back(
+        EnabledFieldTrial(kRTCFieldTrialFlexFec03AdvertisedKey));
   }
 
   if (field_trials.empty()) {

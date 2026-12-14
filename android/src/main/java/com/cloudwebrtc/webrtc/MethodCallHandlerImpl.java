@@ -162,6 +162,11 @@ public class MethodCallHandlerImpl implements MethodCallHandler, StateProvider {
   private static final String FIELD_TRIAL_FORCE_PLAYOUT_DELAY =
           "WebRTC-ForcePlayoutDelay/min_ms:0,max_ms:0/";
 
+  // FlexFEC (flexfec-03) for video senders, opted into through the
+  // `enableFlexFec` initialize() option. Receiving FlexFEC needs no trial.
+  private static final String FIELD_TRIAL_FLEXFEC =
+          "WebRTC-FlexFEC-03/Enabled/WebRTC-FlexFEC-03-Advertised/Enabled/";
+
   private static boolean warpEnabled = false;
 
   public static class LogSink implements Loggable {
@@ -239,7 +244,7 @@ public class MethodCallHandlerImpl implements MethodCallHandler, StateProvider {
     mPeerConnectionObservers.clear();
   }
   private void initialize(boolean bypassVoiceProcessing, boolean androidUseHardwareAudioProcessing, int networkIgnoreMask, boolean forceSWCodec, List<String> forceSWCodecList,
-  @Nullable ConstraintsMap androidAudioConfiguration, Severity logSeverity, @Nullable Integer audioSampleRate, @Nullable Integer audioOutputSampleRate, boolean enableWARP, boolean zeroPlayoutDelay) {
+  @Nullable ConstraintsMap androidAudioConfiguration, Severity logSeverity, @Nullable Integer audioSampleRate, @Nullable Integer audioOutputSampleRate, boolean enableWARP, boolean zeroPlayoutDelay, boolean enableFlexFec) {
     if (mFactory != null) {
       return;
     }
@@ -257,6 +262,9 @@ public class MethodCallHandlerImpl implements MethodCallHandler, StateProvider {
     }
     if (zeroPlayoutDelay) {
       fieldTrials += FIELD_TRIAL_FORCE_PLAYOUT_DELAY;
+    }
+    if (enableFlexFec) {
+      fieldTrials += FIELD_TRIAL_FLEXFEC;
     }
     if (!fieldTrials.isEmpty()) {
       initializationOptionsBuilder.setFieldTrials(fieldTrials);
@@ -520,7 +528,14 @@ public class MethodCallHandlerImpl implements MethodCallHandler, StateProvider {
           zeroPlayoutDelay = constraintsMap.getBoolean("zeroPlayoutDelay");
         }
 
-        initialize(enableBypassVoiceProcessing, androidUseHardwareAudioProcessing, networkIgnoreMask, forceSWCodec, forceSWCodecList, androidAudioConfiguration, logSeverity, audioSampleRate, audioOutputSampleRate, enableWARP, zeroPlayoutDelay);
+        // Let video senders negotiate FlexFEC. A field trial as well.
+        boolean enableFlexFec = false;
+        if (constraintsMap.hasKey("enableFlexFec")
+                && constraintsMap.getType("enableFlexFec") == ObjectType.Boolean) {
+          enableFlexFec = constraintsMap.getBoolean("enableFlexFec");
+        }
+
+        initialize(enableBypassVoiceProcessing, androidUseHardwareAudioProcessing, networkIgnoreMask, forceSWCodec, forceSWCodecList, androidAudioConfiguration, logSeverity, audioSampleRate, audioOutputSampleRate, enableWARP, zeroPlayoutDelay, enableFlexFec);
         result.success(null);
         break;
       }
@@ -1082,6 +1097,29 @@ public class MethodCallHandlerImpl implements MethodCallHandler, StateProvider {
         String rtpSenderId = call.argument("rtpSenderId");
         Map<String, Object> parameters = call.argument("parameters");
         rtpSenderSetParameters(peerConnectionId, rtpSenderId, parameters, result);
+        break;
+      }
+      case "rtpSenderSetFecProtection": {
+        String peerConnectionId = call.argument("peerConnectionId");
+        String rtpSenderId = call.argument("rtpSenderId");
+        Map<String, Object> fecProtection = call.argument("fecProtection");
+        PeerConnectionObserver pco = mPeerConnectionObservers.get(peerConnectionId);
+        if (pco == null || pco.getPeerConnection() == null) {
+          resultError("rtpSenderSetFecProtection", "peerConnection is null", result);
+        } else {
+          pco.rtpSenderSetFecProtection(rtpSenderId, fecProtection, result);
+        }
+        break;
+      }
+      case "rtpSenderGetFecProtection": {
+        String peerConnectionId = call.argument("peerConnectionId");
+        String rtpSenderId = call.argument("rtpSenderId");
+        PeerConnectionObserver pco = mPeerConnectionObservers.get(peerConnectionId);
+        if (pco == null || pco.getPeerConnection() == null) {
+          resultError("rtpSenderGetFecProtection", "peerConnection is null", result);
+        } else {
+          pco.rtpSenderGetFecProtection(rtpSenderId, result);
+        }
         break;
       }
       case "rtpSenderReplaceTrack": {

@@ -1,6 +1,12 @@
 
 # Changelog
 
+[Unreleased]
+
+* feat: FlexFEC opt-in (`enableFlexFec` initialize() option) and per-sender FEC protection (`Helper.setFecProtection` / `Helper.getFecProtection`) on Android, iOS, macOS, Windows and Linux. (#2304)
+* chore: update WebRTC to 150.7871.10 on Android, Windows and Linux, and on iOS/macOS with Swift Package Manager. 150.7871.10 turns on post-quantum DTLS key exchange (X25519MLKEM768) by default. (#2304)
+* chore(darwin): CocoaPods apps stay on WebRTC-SDK 150.7871.09: CocoaPods trunk is read-only since 2026-12-02, so newer WebRTC releases ship through Swift Package Manager only. (#2304)
+
 [1.7.0] - 2026-11-27
 
 * feat: forward the selected candidate pair change on native platforms, with usernameFragment on ICE candidates (#2292)
