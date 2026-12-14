@@ -1,11 +1,14 @@
 
 # Changelog
 
-[Unreleased]
+[1.8.0] - 2026-12-14
 
 * feat: FlexFEC opt-in (`enableFlexFec` initialize() option) and per-sender FEC protection (`Helper.setFecProtection` / `Helper.getFecProtection`) on Android, iOS, macOS, Windows and Linux. (#2304)
 * chore: update WebRTC to 150.7871.10 on Android, Windows and Linux, and on iOS/macOS with Swift Package Manager. 150.7871.10 turns on post-quantum DTLS key exchange (X25519MLKEM768) by default. (#2304)
 * chore(darwin): CocoaPods apps stay on WebRTC-SDK 150.7871.09: CocoaPods trunk is read-only since 2026-12-02, so newer WebRTC releases ship through Swift Package Manager only. (#2304)
+* feat: allow the use of a prebuilt libwebrtc from FLUTTER_WEBRTC_LIBWEBRTC_DIR (#2314)
+* fix: accept a receiver without a track in RTCRtpReceiverNative.fromMap (#2316)
+* fix(darwin): iterate data channel values when detaching from the engine (#2300)
 
 [1.7.0] - 2026-11-27
 
