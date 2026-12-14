@@ -1645,7 +1645,7 @@ public class MethodCallHandlerImpl implements MethodCallHandler, StateProvider {
             = mFactory.createPeerConnection(
             conf,
             parseMediaConstraints(constraints),
-            observer);
+            new SafePeerConnectionObserver(observer));
     observer.setPeerConnection(peerConnection);
     mPeerConnectionObservers.put(peerConnectionId, observer);
     return peerConnectionId;
