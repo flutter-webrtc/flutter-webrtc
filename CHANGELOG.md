@@ -14,6 +14,12 @@
 * feat: allow the use of a prebuilt libwebrtc from FLUTTER_WEBRTC_LIBWEBRTC_DIR (#2314)
 * fix: accept a receiver without a track in RTCRtpReceiverNative.fromMap (#2316)
 * fix(darwin): iterate data channel values when detaching from the engine (#2300)
+* fix(android): stop a peer connection callback from aborting the app (#2310)
+* fix(android): report success for setExposurePoint on Camera1 capturers (#2267)
+* fix(darwin,android): reject adding tracks to a closed peer connection (#2253)
+* fix(macos): compile the macOS-only blocks in FlutterRTCMediaStream (#2265)
+* fix(android): apply {ideal: n} for the width, height and frameRate constraints (#2309)
+* fix(android): accept {exact|ideal} for the deviceId and facingMode constraints (#2307)
 
 [1.7.0] - 2026-11-27
 
