@@ -7,6 +7,7 @@ import 'package:webrtc_interface/webrtc_interface.dart';
 
 import 'media_stream_track_impl.dart';
 import 'rtc_dtmf_sender_impl.dart';
+import 'rtc_rtp_fec_protection.dart';
 import 'utils.dart';
 
 class RTCRtpSenderNative extends RTCRtpSender {
@@ -77,6 +78,62 @@ class RTCRtpSenderNative extends RTCRtpSender {
       return response['result'];
     } on PlatformException catch (e) {
       throw 'Unable to RTCRtpSenderNative::setParameters: ${e.message}';
+    }
+  }
+
+  /// Sets the sender's FEC protection policy; `null` restores the default
+  /// adaptive protection.
+  ///
+  /// Throws an [ArgumentError] for values out of range, before reaching the
+  /// platform, so every platform rejects them the same way.
+  Future<void> setFecProtection(RTCRtpFecProtection? protection) async {
+    if (protection != null) _checkFecProtection(protection);
+    try {
+      await WebRTC.invokeMethod('rtpSenderSetFecProtection', <String, dynamic>{
+        'peerConnectionId': _peerConnectionId,
+        'rtpSenderId': _id,
+        'fecProtection': protection?.toMap(),
+      });
+    } on PlatformException catch (e) {
+      throw 'Unable to RTCRtpSenderNative::setFecProtection: ${e.message}';
+    }
+  }
+
+  /// Returns the sender's FEC protection policy, `null` when none was set.
+  Future<RTCRtpFecProtection?> getFecProtection() async {
+    try {
+      final response = await WebRTC.invokeMethod<Map<dynamic, dynamic>, void>(
+          'rtpSenderGetFecProtection', <String, dynamic>{
+        'peerConnectionId': _peerConnectionId,
+        'rtpSenderId': _id,
+      });
+      final protection = response?['fecProtection'];
+      return protection == null
+          ? null
+          : RTCRtpFecProtection.fromMap(protection as Map<dynamic, dynamic>);
+    } on PlatformException catch (e) {
+      throw 'Unable to RTCRtpSenderNative::getFecProtection: ${e.message}';
+    }
+  }
+
+  // The constructor only asserts the ranges, so release builds would pass bad
+  // values to native code, which also narrows maxFecFrames to 32 bits.
+  static void _checkFecProtection(RTCRtpFecProtection protection) {
+    bool isFactor(double value) => value >= 0.0 && value <= 1.0;
+    if (!isFactor(protection.protectionFactor)) {
+      throw ArgumentError.value(protection.protectionFactor, 'protectionFactor',
+          'must be between 0.0 and 1.0');
+    }
+    final keyFrameProtectionFactor = protection.keyFrameProtectionFactor;
+    if (keyFrameProtectionFactor != null &&
+        !isFactor(keyFrameProtectionFactor)) {
+      throw ArgumentError.value(keyFrameProtectionFactor,
+          'keyFrameProtectionFactor', 'must be between 0.0 and 1.0');
+    }
+    final maxFecFrames = protection.maxFecFrames;
+    if (maxFecFrames != null && (maxFecFrames < 1 || maxFecFrames > 6)) {
+      throw ArgumentError.value(
+          maxFecFrames, 'maxFecFrames', 'must be between 1 and 6');
     }
   }
 

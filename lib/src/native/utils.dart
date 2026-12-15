@@ -88,6 +88,16 @@ class WebRTC {
   ///                     for low latency scenarios on reliable networks. Like
   ///                     `enableWARP` it is a field trial, so it has to be set
   ///                     before the first peer connection is created.
+  ///
+  /// "enableFlexFec": (Android/iOS/macOS/Windows/Linux) a boolean that lets video
+  ///                  senders negotiate FlexFEC (flexfec-03) forward error
+  ///                  correction (the `WebRTC-FlexFEC-03` and
+  ///                  `WebRTC-FlexFEC-03-Advertised` field trials). Receiving
+  ///                  FlexFEC needs no option. Per sender protection is set with
+  ///                  `Helper.setFecProtection`. Simulcast senders should not
+  ///                  offer flexfec-03: remove it from their codec preferences.
+  ///                  Like `enableWARP` it is a field trial, so it has to be set
+  ///                  before the first peer connection is created.
   static Future<void> initialize({Map<String, dynamic>? options}) async {
     if (!initialized) {
       await _channel.invokeMethod<void>('initialize', <String, dynamic>{

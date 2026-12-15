@@ -65,9 +65,20 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
   // that exact object.
   private final Map<String, MediaStreamTrack> remoteTracksByReceiver =
       new ConcurrentHashMap<>();
+  // Unified Plan: the transceiver WebRTC hands to onTrack, by receiver id,
+  // for the onAddTrack that WebRTC calls right after it for the same
+  // receiver. That object is kept alive by WebRTC's JNI observer for the
+  // connection's life and is not in the lists getTransceivers() disposes.
+  private final Map<String, RtpTransceiver> trackTransceivers = new ConcurrentHashMap<>();
   private final StateProvider stateProvider;
   private final EventChannel eventChannel;
   private EventChannel.EventSink eventSink;
+  // Set by close(). libwebrtc builds a new transceiver's media channel without
+  // checking that the connection is still open, and close() has already freed
+  // the Call that channel is given, so adding a track to a closed connection
+  // can crash. The observer stays registered until dispose(), so those calls
+  // are rejected instead.
+  private boolean closed;
 
   PeerConnectionObserver(PeerConnection.RTCConfiguration configuration, StateProvider stateProvider, BinaryMessenger messenger, String id) {
     this.configuration = configuration;
@@ -108,10 +119,12 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
   }
 
   void close() {
+    closed = true;
     peerConnection.close();
     remoteStreams.clear();
     remoteTracks.clear();
     remoteTracksByReceiver.clear();
+    trackTransceivers.clear();
     // The data channels stay registered until dispose() so that their event
     // channel handlers can be released there. Closing the peer connection
     // already closes them.
@@ -521,6 +534,28 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
 
   @Override
   public void onTrack(RtpTransceiver transceiver) {
+    RtpReceiver receiver = transceiver.getReceiver();
+    if (receiver != null) {
+      trackTransceivers.put(receiver.id(), transceiver);
+    }
+  }
+
+  /**
+   * An error caught in a WebRTC callback (see SafePeerConnectionObserver):
+   * logged, and sent to Dart, which reports it through FlutterError.
+   */
+  void reportNativeError(String where, Throwable error) {
+    Log.e(TAG, "PeerConnection observer " + where + " failed", error);
+    try {
+      ConstraintsMap params = new ConstraintsMap();
+      params.putString("event", "nativeError");
+      params.putString("where", where);
+      params.putString("error", error.toString());
+      params.putString("stack", Log.getStackTraceString(error));
+      sendEvent(params);
+    } catch (Throwable e) {
+      Log.e(TAG, "PeerConnection observer could not report an error", e);
+    }
   }
 
   @Override
@@ -582,11 +617,14 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
         stateProvider.onRemoteTrackAdded(id, streamId, receiverTrack);
       }
 
-      List<RtpTransceiver> transceivers = peerConnection.getTransceivers();
-      for (RtpTransceiver transceiver : transceivers) {
-        if (transceiver.getReceiver() != null && receiver.id().equals(transceiver.getReceiver().id())) {
-          params.putMap("transceiver", transceiverToMap(transceiver));
-        }
+      // The transceiver from onTrack, not peerConnection.getTransceivers():
+      // that call disposes the list a Dart getTransceivers/getReceivers on
+      // the platform thread may be reading at this moment (and the next
+      // such call disposes ours), which threw here on WebRTC's thread and
+      // made WebRTC abort the app.
+      RtpTransceiver transceiver = trackTransceivers.remove(receiver.id());
+      if (transceiver != null) {
+        params.putMap("transceiver", transceiverToMap(transceiver));
       }
     }
     sendEvent(params);
@@ -1074,6 +1112,10 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
   }
 
   public void addTrack(MediaStreamTrack track, List<String> streamIds, Result result) {
+    if (closed) {
+      resultError("addTrack", "peerConnection is closed", result);
+      return;
+    }
     RtpSender sender = peerConnection.addTrack(track, streamIds);
     result.success(rtpSenderToMap(sender));
   }
@@ -1091,6 +1133,10 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
   }
 
   public void addTransceiver(MediaStreamTrack track, Map<String, Object> transceiverInit, Result result) {
+    if (closed) {
+      resultError("addTransceiver", "peerConnection is closed", result);
+      return;
+    }
     RtpTransceiver transceiver;
     if (transceiverInit != null) {
       transceiver = peerConnection.addTransceiver(track, mapToRtpTransceiverInit(transceiverInit));
@@ -1101,6 +1147,10 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
   }
 
   public void addTransceiverOfType(String mediaType, Map<String, Object> transceiverInit, Result result) {
+    if (closed) {
+      resultError("addTransceiverOfType", "peerConnection is closed", result);
+      return;
+    }
     RtpTransceiver transceiver;
     if (transceiverInit != null) {
       transceiver = peerConnection.addTransceiver(stringToMediaType(mediaType), mapToRtpTransceiverInit(transceiverInit));
@@ -1206,6 +1256,76 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
     ConstraintsMap params = new ConstraintsMap();
     params.putBoolean("result", success);
     result.success(params.toMap());
+  }
+
+  public void rtpSenderSetFecProtection(String rtpSenderId, @Nullable Map<String, Object> fecProtection, Result result) {
+    RtpSender sender = getRtpSenderById(rtpSenderId);
+    if (sender == null) {
+      resultError("rtpSenderSetFecProtection", "sender is null", result);
+      return;
+    }
+    final RtpParameters parameters = sender.getParameters();
+    try {
+      parameters.fecProtection = fecProtectionFromMap(fecProtection);
+    } catch (IllegalArgumentException | ClassCastException e) {
+      resultError("rtpSenderSetFecProtection", "invalid fecProtection: " + e.getMessage(), result);
+      return;
+    }
+    if (!sender.setParameters(parameters)) {
+      resultError("rtpSenderSetFecProtection", "setParameters failed", result);
+      return;
+    }
+    result.success(null);
+  }
+
+  public void rtpSenderGetFecProtection(String rtpSenderId, Result result) {
+    RtpSender sender = getRtpSenderById(rtpSenderId);
+    if (sender == null) {
+      resultError("rtpSenderGetFecProtection", "sender is null", result);
+      return;
+    }
+    final RtpParameters.FecProtection fecProtection = sender.getParameters().fecProtection;
+    final Map<String, Object> response = new HashMap<>();
+    response.put("fecProtection", fecProtection == null ? null : fecProtectionToMap(fecProtection));
+    result.success(response);
+  }
+
+  @Nullable
+  private static RtpParameters.FecProtection fecProtectionFromMap(@Nullable Map<String, Object> map) {
+    if (map == null) {
+      return null;
+    }
+    final Object modeValue = map.get("mode");
+    if (!(modeValue instanceof String)) {
+      throw new IllegalArgumentException("mode is missing");
+    }
+    final RtpParameters.FecProtectionMode mode =
+            RtpParameters.FecProtectionMode.valueOf(((String) modeValue).toUpperCase(Locale.US));
+    final Number protectionFactor = (Number) map.get("protectionFactor");
+    final RtpParameters.FecProtection fecProtection = new RtpParameters.FecProtection(
+            mode, protectionFactor == null ? 0.0 : protectionFactor.doubleValue());
+    final Number keyFrameProtectionFactor = (Number) map.get("keyFrameProtectionFactor");
+    if (keyFrameProtectionFactor != null) {
+      fecProtection.keyFrameProtectionFactor = keyFrameProtectionFactor.doubleValue();
+    }
+    final Number maxFecFrames = (Number) map.get("maxFecFrames");
+    if (maxFecFrames != null) {
+      fecProtection.maxFecFrames = maxFecFrames.intValue();
+    }
+    return fecProtection;
+  }
+
+  private static Map<String, Object> fecProtectionToMap(RtpParameters.FecProtection fecProtection) {
+    final Map<String, Object> map = new HashMap<>();
+    map.put("mode", fecProtection.mode.name().toLowerCase(Locale.US));
+    map.put("protectionFactor", fecProtection.protectionFactor);
+    if (fecProtection.keyFrameProtectionFactor != null) {
+      map.put("keyFrameProtectionFactor", fecProtection.keyFrameProtectionFactor);
+    }
+    if (fecProtection.maxFecFrames != null) {
+      map.put("maxFecFrames", fecProtection.maxFecFrames);
+    }
+    return map;
   }
 
   public void rtpSenderSetTrack(String rtpSenderId, MediaStreamTrack track, Result result, boolean replace) {

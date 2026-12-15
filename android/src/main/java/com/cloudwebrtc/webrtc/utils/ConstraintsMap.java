@@ -47,6 +47,31 @@ public class ConstraintsMap {
         return (String) mMap.get(name);
     }
 
+    /**
+     * Reads a getUserMedia string constraint such as deviceId or facingMode: either a plain
+     * string, or a map holding the string under "exact" or "ideal" ({deviceId: {exact: id}}).
+     *
+     * @return the string, or <tt>null</tt> if the value is missing or has any other shape.
+     */
+    public String getConstrainString(String name) {
+        Object value = mMap.get(name);
+        if (value instanceof String) {
+            return (String) value;
+        }
+        if (value instanceof Map) {
+            Map<?, ?> constraint = (Map<?, ?>) value;
+            Object exact = constraint.get("exact");
+            if (exact instanceof String) {
+                return (String) exact;
+            }
+            Object ideal = constraint.get("ideal");
+            if (ideal instanceof String) {
+                return (String) ideal;
+            }
+        }
+        return null;
+    }
+
     public ConstraintsMap getMap(String name){
         Object value = mMap.get(name);
         if (value == null) {

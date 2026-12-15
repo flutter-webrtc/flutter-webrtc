@@ -57,7 +57,8 @@ class FlutterWebRTCBase {
   // `initialize()` options ask for. Field trials are read when the factory is
   // created, so only the first call decides them; later calls are no-ops.
   void EnsureWebRTCInitialized(bool enable_warp = false,
-                               bool zero_playout_delay = false);
+                               bool zero_playout_delay = false,
+                               bool enable_flexfec = false);
 
   virtual scoped_refptr<RTCAudioProcessing> audio_processing() {
     EnsureWebRTCInitialized();
