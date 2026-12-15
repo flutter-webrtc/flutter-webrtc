@@ -21,11 +21,14 @@
       // require audio session to be either PlayAndRecord or MultiRoute
       if (session.category != AVAudioSessionCategoryPlayAndRecord &&
           session.category != AVAudioSessionCategoryMultiRoute) {
+        AVAudioSessionCategoryOptions mixOption =
+            config.categoryOptions & AVAudioSessionCategoryOptionMixWithOthers;
         config.category = AVAudioSessionCategoryPlayAndRecord;
         config.categoryOptions =
             AVAudioSessionCategoryOptionAllowBluetooth |
             AVAudioSessionCategoryOptionAllowBluetoothA2DP |
-            AVAudioSessionCategoryOptionAllowAirPlay;
+            AVAudioSessionCategoryOptionAllowAirPlay |
+            mixOption;
         success = [session setCategory:config.category withOptions:config.categoryOptions error:&error];
         if (!success)
           NSLog(@"ensureAudioSessionWithRecording[true]: setCategory failed due to: %@", error);
@@ -78,12 +81,15 @@
 
   [session lockForConfiguration];
   NSError* error = nil;
+  AVAudioSessionCategoryOptions mixOption =
+      config.categoryOptions & AVAudioSessionCategoryOptionMixWithOthers;
   if (!enable) {
     [session setMode:config.mode error:&error];
     BOOL success = [session setCategory:config.category
                             withOptions:AVAudioSessionCategoryOptionAllowAirPlay |
                                         AVAudioSessionCategoryOptionAllowBluetoothA2DP |
-                                        AVAudioSessionCategoryOptionAllowBluetooth
+                                        AVAudioSessionCategoryOptionAllowBluetooth |
+                                        mixOption
                                   error:&error];
 
     success = [session.session overrideOutputAudioPort:kAudioSessionOverrideAudioRoute_None
@@ -96,7 +102,8 @@
                             withOptions:AVAudioSessionCategoryOptionDefaultToSpeaker |
                                         AVAudioSessionCategoryOptionAllowAirPlay |
                                         AVAudioSessionCategoryOptionAllowBluetoothA2DP |
-                                        AVAudioSessionCategoryOptionAllowBluetooth
+                                        AVAudioSessionCategoryOptionAllowBluetooth |
+                                        mixOption
                                   error:&error];
 
     success = [session overrideOutputAudioPort:AVAudioSessionPortOverrideSpeaker
@@ -112,12 +119,15 @@
   RTCAudioSessionConfiguration* config = [RTCAudioSessionConfiguration webRTCConfiguration];
   [session lockForConfiguration];
   NSError* error = nil;
+  AVAudioSessionCategoryOptions mixOption =
+      config.categoryOptions & AVAudioSessionCategoryOptionMixWithOthers;
   [session setMode:config.mode error:&error];
   BOOL success = [session setCategory:config.category
                           withOptions:AVAudioSessionCategoryOptionAllowAirPlay |
                                       AVAudioSessionCategoryOptionAllowBluetoothA2DP |
                                       AVAudioSessionCategoryOptionAllowBluetooth |
-                                      AVAudioSessionCategoryOptionDefaultToSpeaker
+                                      AVAudioSessionCategoryOptionDefaultToSpeaker |
+                                      mixOption
                                 error:&error];
 
   success = [session overrideOutputAudioPort:kAudioSessionOverrideAudioRoute_None
