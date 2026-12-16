@@ -56,9 +56,14 @@ class FlutterWebRTCBase {
   // it is needed, applying the process global field trials that the
   // `initialize()` options ask for. Field trials are read when the factory is
   // created, so only the first call decides them; later calls are no-ops.
-  void EnsureWebRTCInitialized(bool enable_warp = false,
-                               bool zero_playout_delay = false,
-                               bool enable_flexfec = false);
+  // `extra_field_trials` holds the `fieldTrials` option, "Name1/Value1/...".
+  // Returns an error, and leaves WebRTC uninitialized, if those clash with the
+  // trials the other options set or are malformed; otherwise an empty string.
+  std::string EnsureWebRTCInitialized(
+      bool enable_warp = false,
+      bool zero_playout_delay = false,
+      bool enable_flexfec = false,
+      const std::string& extra_field_trials = "");
 
   virtual scoped_refptr<RTCAudioProcessing> audio_processing() {
     EnsureWebRTCInitialized();

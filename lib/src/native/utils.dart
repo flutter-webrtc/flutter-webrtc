@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../native_logs_listener.dart';
@@ -98,12 +99,83 @@ class WebRTC {
   ///                  offer flexfec-03: remove it from their codec preferences.
   ///                  Like `enableWARP` it is a field trial, so it has to be set
   ///                  before the first peer connection is created.
+  ///
+  /// "fieldTrials": (Android/Windows/Linux) a string of extra WebRTC field
+  ///                trials in libwebrtc's `Name1/Value1/Name2/Value2/` form,
+  ///                for example
+  ///                `WebRTC-Audio-NetEqDelayManagerConfig/quantile:0.9/`.
+  ///                The trailing `/` may be left out. Field trials are process
+  ///                global and only read when the peer connection factory is
+  ///                created, so this has to be passed to the first
+  ///                [initialize] call, before any other plugin call (which
+  ///                initializes with defaults), and a change only applies
+  ///                after the app restarts. A later call is ignored, with a
+  ///                debug log. The trials are added to the ones the options
+  ///                above turn on. A name given twice with the same value is
+  ///                kept once; a name given two different values, here or by
+  ///                one of the options above, makes [initialize] fail, as
+  ///                does a malformed string ([ArgumentError] for problems
+  ///                found in Dart, [PlatformException] for a clash with the
+  ///                options above). An empty string is the same as leaving the
+  ///                option out. Ignored, with a debug log, on iOS and macOS.
+  ///                Field trials are not a stable API: names and values change
+  ///                between libwebrtc releases.
   static Future<void> initialize({Map<String, dynamic>? options}) async {
-    if (!initialized) {
-      await _channel.invokeMethod<void>('initialize', <String, dynamic>{
-        'options': options ?? {},
-      });
-      initialized = true;
+    if (initialized) {
+      final trials = options?[_fieldTrialsKey];
+      if (trials is String && trials.isNotEmpty) {
+        debugPrint('flutter_webrtc: WebRTC is already initialized, the '
+            '"fieldTrials" initialize() option is ignored.');
+      }
+      return;
     }
+    var opts = options ?? <String, dynamic>{};
+    if (opts.containsKey(_fieldTrialsKey)) {
+      opts = Map<String, dynamic>.of(opts);
+      final trials = _normalizeFieldTrials(opts.remove(_fieldTrialsKey));
+      if (trials.isNotEmpty) {
+        if (Platform.isIOS || Platform.isMacOS) {
+          debugPrint('flutter_webrtc: the "fieldTrials" initialize() option '
+              'is not supported on this platform and is ignored.');
+        } else {
+          opts[_fieldTrialsKey] = trials;
+        }
+      }
+    }
+    await _channel.invokeMethod<void>('initialize', <String, dynamic>{
+      'options': opts,
+    });
+    initialized = true;
+  }
+
+  static const _fieldTrialsKey = 'fieldTrials';
+
+  /// Checks a `fieldTrials` initialize() option and returns it in the
+  /// canonical `Name1/Value1/Name2/Value2/` form, with exact repeats removed,
+  /// or an empty string when [value] is null or empty. Throws an
+  /// [ArgumentError] if [value] is not a string, is not a list of non-empty
+  /// `Name/Value` pairs, or gives one name two different values.
+  static String _normalizeFieldTrials(Object? value) {
+    if (value == null) return '';
+    if (value is! String) {
+      throw ArgumentError.value(
+          value, _fieldTrialsKey, 'must be a String of Name/Value/ pairs');
+    }
+    if (value.isEmpty) return '';
+    final trials = value.endsWith('/') ? value : '$value/';
+    final parts = trials.substring(0, trials.length - 1).split('/');
+    if (parts.length.isOdd || parts.any((part) => part.isEmpty)) {
+      throw ArgumentError.value(value, _fieldTrialsKey,
+          'must be non-empty Name/Value pairs, like "Name1/Value1/Name2/Value2/"');
+    }
+    final values = <String, String>{};
+    for (var i = 0; i < parts.length; i += 2) {
+      final previous = values.putIfAbsent(parts[i], () => parts[i + 1]);
+      if (previous != parts[i + 1]) {
+        throw ArgumentError.value(value, _fieldTrialsKey,
+            'gives ${parts[i]} two values, $previous and ${parts[i + 1]}');
+      }
+    }
+    return values.entries.map((e) => '${e.key}/${e.value}/').join();
   }
 }
