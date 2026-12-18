@@ -1051,6 +1051,23 @@ void FlutterPeerConnection::RtpTransceiverGetCurrentDirection(
   result_ptr->Success(EncodableValue(map));
 }
 
+void FlutterPeerConnection::RtpTransceiverGetDirection(
+    RTCPeerConnection* pc,
+    std::string transceiverId,
+    std::unique_ptr<MethodResultProxy> result) {
+  std::shared_ptr<MethodResultProxy> result_ptr(result.release());
+
+  auto transceiver = getRtpTransceiverById(pc, transceiverId);
+  if (nullptr == transceiver.get()) {
+    result_ptr->Error("rtpTransceiverGetDirection", "transceiver is null");
+    return;
+  }
+  EncodableMap map;
+  map[EncodableValue("result")] =
+      EncodableValue(transceiverDirectionString(transceiver->direction()));
+  result_ptr->Success(EncodableValue(map));
+}
+
 void FlutterPeerConnection::SetConfiguration(
     RTCPeerConnection* pc,
     const EncodableMap& configuration,
