@@ -39,7 +39,7 @@ std::string transceiverDirectionString(RTCRtpTransceiverDirection direction) {
     case RTCRtpTransceiverDirection::kInactive:
       return "inactive";
     case RTCRtpTransceiverDirection::kStopped:
-      return "stoped";
+      return "stopped";
   }
   return "";
 }
