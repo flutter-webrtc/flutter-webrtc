@@ -19,6 +19,16 @@ Future<RTCRtpTransceiver> _add(RTCPeerConnection pc, RTCRtpMediaType kind) =>
       init: RTCRtpTransceiverInit(direction: TransceiverDirection.SendOnly),
     );
 
+Future<void> _negotiate(RTCPeerConnection a, RTCPeerConnection b) async {
+  // The default offer requests audio and video, adding extra transceivers.
+  final offer = await a.createOffer({});
+  await a.setLocalDescription(offer);
+  await b.setRemoteDescription(offer);
+  final answer = await b.createAnswer({});
+  await b.setLocalDescription(answer);
+  await a.setRemoteDescription(answer);
+}
+
 /// The codec names of the first m=video section, in payload order.
 List<String> _videoCodecs(String sdp) {
   final lines = sdp.split('\r\n');
@@ -80,6 +90,51 @@ void main() {
 
     expect(await audio.getDirection(), TransceiverDirection.SendOnly);
     expect(await video.getDirection(), TransceiverDirection.Stopped);
+  });
+
+  test('a retired handle cannot stop a replacement using the same track',
+      () async {
+    // Borrow a receiver track so the test needs no camera permission.
+    final source =
+        await _add(await _pc(), RTCRtpMediaType.RTCRtpMediaTypeVideo);
+    final track = source.receiver.track!;
+    if (WebRTC.platformIsAndroid) {
+      // Android's addTransceiver only accepts tracks registered locally.
+      final stream = await createLocalMediaStream('local');
+      addTearDown(stream.dispose);
+      await stream.addTrack(track);
+      await WebRTC.invokeMethod(
+          'mediaStreamGetTracks', {'streamId': stream.id});
+    }
+
+    final pc = await _pc();
+    final peer = await _pc();
+    final original = await pc.addTransceiver(track: track);
+    await _negotiate(pc, peer);
+    final retired = (await pc.getTransceivers()).single;
+    final remote = (await peer.getTransceivers()).single;
+    expect(retired.mid, isNotEmpty);
+
+    await original.stop();
+    await _negotiate(pc, peer);
+    expect(await pc.getTransceivers(), isEmpty);
+
+    final replacement = await pc.addTransceiver(track: track);
+    expect(replacement.sender.senderId, retired.sender.senderId);
+    await expectLater(retired.stop(),
+        throwsA(startsWith('Unable to RTCRtpTransceiver::stop:')));
+    expect(await replacement.getDirection(), TransceiverDirection.SendRecv);
+    expect(replacement.transceiverId, isNot(retired.transceiverId));
+
+    // On the receiving peer it is the receiver id that gets reused.
+    await _negotiate(pc, peer);
+    final remoteReplacement = (await peer.getTransceivers()).single;
+    expect(remoteReplacement.receiver.receiverId, remote.receiver.receiverId);
+    expect(remoteReplacement.transceiverId, isNot(remote.transceiverId));
+    await expectLater(remote.stop(),
+        throwsA(startsWith('Unable to RTCRtpTransceiver::stop:')));
+    expect(
+        await remoteReplacement.getDirection(), TransceiverDirection.RecvOnly);
   });
 
   test('an object keeps its id once setLocalDescription gave it a mid',

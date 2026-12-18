@@ -232,19 +232,25 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
     }
   }
 
-  // The id is the sender id, see transceiverToMap. A mid is still accepted for callers that pass
-  // one, as the id used to be the mid.
+  // Re-adding a local track can reuse its sender id, but gets a fresh receiver id.
+  // A remote offer can reuse a receiver id, but gets a fresh sender id.
+  private static String transceiverId(RtpTransceiver transceiver) {
+    RtpSender sender = transceiver.getSender();
+    RtpReceiver receiver = transceiver.getReceiver();
+    return sender != null && receiver != null ? sender.id() + ":" + receiver.id() : "";
+  }
+
   RtpTransceiver getRtpTransceiverById(String id) {
     if (id == null || id.isEmpty()) {
       return null;
     }
     List<RtpTransceiver> transceivers = peerConnection.getTransceivers();
     for (RtpTransceiver t : transceivers) {
-      RtpSender sender = t.getSender();
-      if (sender != null && id.equals(sender.id())) {
+      if (id.equals(transceiverId(t))) {
         return t;
       }
     }
+    // Older callers pass the negotiated mid as the transceiver id.
     for (RtpTransceiver t : transceivers) {
       if (id.equals(t.getMid())) {
         return t;
@@ -1087,10 +1093,7 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
 
   Map<String, Object> transceiverToMap(RtpTransceiver transceiver) {
     ConstraintsMap info = new ConstraintsMap();
-    // The sender id is unique within the connection and never changes, unlike the mid, which only
-    // exists once setLocalDescription assigns it.
-    RtpSender sender = transceiver.getSender();
-    info.putString("transceiverId", sender != null ? sender.id() : "");
+    info.putString("transceiverId", transceiverId(transceiver));
     if (transceiver.getMid() == null) {
       info.putString("mid", "");
     } else {

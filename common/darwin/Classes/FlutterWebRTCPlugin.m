@@ -2732,18 +2732,28 @@ static BOOL FlutterWebRTCRejectClosedPeerConnection(RTCPeerConnection* peerConne
   return params;
 }
 
-// The id is the sender id, see transceiverToMap. A mid is still accepted for callers that pass
-// one, as the id used to be the mid.
+// Re-adding a local track can reuse its sender id, but gets a fresh receiver id.
+// A remote offer can reuse a receiver id, but gets a fresh sender id.
+static NSString* FlutterWebRTCTransceiverId(RTCRtpTransceiver* transceiver) {
+  NSString* senderId = transceiver.sender.senderId;
+  NSString* receiverId = transceiver.receiver.receiverId;
+  if (!senderId || !receiverId) {
+    return @"";
+  }
+  return [NSString stringWithFormat:@"%@:%@", senderId, receiverId];
+}
+
 - (RTCRtpTransceiver*)getRtpTransceiverById:(RTCPeerConnection*)peerConnection Id:(NSString*)Id {
   if (Id.length == 0) {
     return nil;
   }
   NSArray<RTCRtpTransceiver*>* transceivers = peerConnection.transceivers;
   for (RTCRtpTransceiver* transceiver in transceivers) {
-    if ([transceiver.sender.senderId isEqualToString:Id]) {
+    if ([FlutterWebRTCTransceiverId(transceiver) isEqualToString:Id]) {
       return transceiver;
     }
   }
+  // Older callers pass the negotiated mid as the transceiver id.
   for (RTCRtpTransceiver* transceiver in transceivers) {
     if ([transceiver.mid isEqualToString:Id]) {
       return transceiver;
@@ -3079,9 +3089,7 @@ static BOOL FlutterWebRTCRejectClosedPeerConnection(RTCPeerConnection* peerConne
 - (NSDictionary*)transceiverToMap:(RTCRtpTransceiver*)transceiver {
   NSString* mid = transceiver.mid ? transceiver.mid : @"";
   NSDictionary* params = @{
-    // The sender id is unique within the connection and never changes, unlike the mid, which
-    // only exists once setLocalDescription assigns it.
-    @"transceiverId" : transceiver.sender.senderId ?: @"",
+    @"transceiverId" : FlutterWebRTCTransceiverId(transceiver),
     @"mid" : mid,
     @"direction" : [self transceiverDirectionString:transceiver.direction],
     @"sender" : [self rtpSenderToMap:transceiver.sender],
