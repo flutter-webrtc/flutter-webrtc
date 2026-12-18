@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
+import 'package:flutter_webrtc/src/native/rtc_rtp_sender_impl.dart';
 import 'package:integration_test/integration_test.dart';
 
 Future<RTCPeerConnection> _pc() async {
@@ -85,6 +86,39 @@ void main() {
     final pc = await _pc();
     final audio = await _add(pc, RTCRtpMediaType.RTCRtpMediaTypeAudio);
     final video = await _add(pc, RTCRtpMediaType.RTCRtpMediaTypeVideo);
+
+    await video.stop();
+
+    expect(await audio.getDirection(), TransceiverDirection.SendOnly);
+    expect(await video.getDirection(), TransceiverDirection.Stopped);
+  });
+
+  test('a negotiated mid still selects only its own transceiver', () async {
+    final pc = await _pc();
+    final audio = await _add(pc, RTCRtpMediaType.RTCRtpMediaTypeAudio);
+    final video = await _add(pc, RTCRtpMediaType.RTCRtpMediaTypeVideo);
+    await _negotiate(pc, await _pc());
+    final negotiated = (await pc.getTransceivers())
+        .singleWhere((t) => t.transceiverId == video.transceiverId);
+    expect(negotiated.mid, isNotEmpty);
+    expect(negotiated.mid, isNot(video.transceiverId));
+
+    // The Dart API always sends the opaque id. Emulate a legacy caller.
+    await WebRTC.invokeMethod('rtpTransceiverSetDirection', {
+      'peerConnectionId': (video.sender as RTCRtpSenderNative).peerConnectionId,
+      'transceiverId': negotiated.mid,
+      'direction': 'inactive',
+    });
+
+    expect(await audio.getDirection(), TransceiverDirection.SendOnly);
+    expect(await video.getDirection(), TransceiverDirection.Inactive);
+  });
+
+  test('stopping video after negotiation leaves audio untouched', () async {
+    final pc = await _pc();
+    final audio = await _add(pc, RTCRtpMediaType.RTCRtpMediaTypeAudio);
+    final video = await _add(pc, RTCRtpMediaType.RTCRtpMediaTypeVideo);
+    await _negotiate(pc, await _pc());
 
     await video.stop();
 
