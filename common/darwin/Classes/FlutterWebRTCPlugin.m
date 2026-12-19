@@ -2732,10 +2732,30 @@ static BOOL FlutterWebRTCRejectClosedPeerConnection(RTCPeerConnection* peerConne
   return params;
 }
 
+// Re-adding a local track can reuse its sender id, but gets a fresh receiver id.
+// A remote offer can reuse a receiver id, but gets a fresh sender id.
+static NSString* FlutterWebRTCTransceiverId(RTCRtpTransceiver* transceiver) {
+  NSString* senderId = transceiver.sender.senderId;
+  NSString* receiverId = transceiver.receiver.receiverId;
+  if (!senderId || !receiverId) {
+    return @"";
+  }
+  return [NSString stringWithFormat:@"%@:%@", senderId, receiverId];
+}
+
 - (RTCRtpTransceiver*)getRtpTransceiverById:(RTCPeerConnection*)peerConnection Id:(NSString*)Id {
-  for (RTCRtpTransceiver* transceiver in peerConnection.transceivers) {
-      NSString *mid = transceiver.mid ? transceiver.mid : @"";
-    if ([mid isEqualToString:Id]) {
+  if (Id.length == 0) {
+    return nil;
+  }
+  NSArray<RTCRtpTransceiver*>* transceivers = peerConnection.transceivers;
+  for (RTCRtpTransceiver* transceiver in transceivers) {
+    if ([FlutterWebRTCTransceiverId(transceiver) isEqualToString:Id]) {
+      return transceiver;
+    }
+  }
+  // Older callers pass the negotiated mid as the transceiver id.
+  for (RTCRtpTransceiver* transceiver in transceivers) {
+    if ([transceiver.mid isEqualToString:Id]) {
       return transceiver;
     }
   }
@@ -3069,7 +3089,7 @@ static BOOL FlutterWebRTCRejectClosedPeerConnection(RTCPeerConnection* peerConne
 - (NSDictionary*)transceiverToMap:(RTCRtpTransceiver*)transceiver {
   NSString* mid = transceiver.mid ? transceiver.mid : @"";
   NSDictionary* params = @{
-    @"transceiverId" : mid,
+    @"transceiverId" : FlutterWebRTCTransceiverId(transceiver),
     @"mid" : mid,
     @"direction" : [self transceiverDirectionString:transceiver.direction],
     @"sender" : [self rtpSenderToMap:transceiver.sender],

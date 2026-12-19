@@ -43,6 +43,12 @@ Additional platform/OS support from the other community
 
 Add `flutter_webrtc` as a [dependency in your pubspec.yaml file](https://flutter.io/using-packages/).
 
+### Transceiver IDs
+
+Treat `RTCRtpTransceiver.transceiverId` as an opaque identifier scoped to one peer connection. Its format varies by platform. On Android, iOS, and macOS, the ID stays stable across negotiation and calls to `getTransceivers()`.
+
+Use `mid` to match a transceiver to an SDP media section. If the original object still has an empty `mid` after negotiation, call `getTransceivers()` and find the entry with the same `transceiverId` to read its assigned `mid`.
+
 ### iOS/macOS: Swift Package Manager
 
 The plugin supports both [Swift Package Manager](https://docs.flutter.dev/packages-and-plugins/swift-package-manager/for-app-developers) and CocoaPods on iOS and macOS. With Flutter 3.44 or later, Swift Package Manager is enabled by default and the plugin is consumed as a Swift package automatically. No project changes are needed.
