@@ -1013,6 +1013,32 @@ void FlutterWebRTC::HandleMethodCall(
     }
 
     RtpTransceiverGetCurrentDirection(pc, transceiverId, std::move(result));
+  } else if (method_call.method_name().compare("rtpTransceiverGetDirection") ==
+             0) {
+    if (!method_call.arguments()) {
+      result->Error("Bad Arguments", "Null constraints arguments received");
+      return;
+    }
+    const EncodableMap params =
+        GetValue<EncodableMap>(*method_call.arguments());
+    const std::string peerConnectionId = findString(params, "peerConnectionId");
+
+    RTCPeerConnection* pc = PeerConnectionForId(peerConnectionId);
+    if (pc == nullptr) {
+      result->Error("rtpTransceiverGetDirection",
+                    "rtpTransceiverGetDirection() peerConnection is null");
+      return;
+    }
+
+    const std::string transceiverId = findString(params, "transceiverId");
+    if (transceiverId.empty()) {
+      result->Error("rtpTransceiverGetDirection",
+                    "rtpTransceiverGetDirection() transceiverId is null or "
+                    "empty");
+      return;
+    }
+
+    RtpTransceiverGetDirection(pc, transceiverId, std::move(result));
   } else if (method_call.method_name().compare("rtpTransceiverSetDirection") ==
              0) {
     if (!method_call.arguments()) {

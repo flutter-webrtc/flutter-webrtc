@@ -161,6 +161,10 @@ class FlutterPeerConnection {
       std::string transceiverId,
       std::unique_ptr<MethodResultProxy> result);
 
+  void RtpTransceiverGetDirection(RTCPeerConnection* pc,
+                                  std::string transceiverId,
+                                  std::unique_ptr<MethodResultProxy> result);
+
   void SetConfiguration(RTCPeerConnection* pc,
                         const EncodableMap& configuration,
                         std::unique_ptr<MethodResultProxy> result);
