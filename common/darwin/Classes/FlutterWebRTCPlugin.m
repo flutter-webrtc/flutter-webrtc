@@ -119,6 +119,8 @@ void postEvent(FlutterEventSink _Nullable sink, id _Nullable event) {
   BOOL _speakerOnButPreferBluetooth;
   AVAudioSessionPort _preferredInput;
   AudioManager* _audioManager;
+  // Serial queue for -[RTCPeerConnection close]: see peerConnectionClose.
+  dispatch_queue_t _peerConnectionCloseQueue;
 #if TARGET_OS_IPHONE || TARGET_OS_OSX
   FlutterRTCVideoPlatformViewFactory *_platformViewFactory;
 #endif
@@ -337,6 +339,9 @@ static BOOL FlutterWebRTCRejectClosedPeerConnection(RTCPeerConnection* peerConne
   FlutterWebRTCApplyFieldTrials();
 
   self.peerConnections = [NSMutableDictionary new];
+  _peerConnectionCloseQueue =
+      dispatch_queue_create("com.cloudwebrtc.flutterwebrtc.peerConnectionClose",
+                            DISPATCH_QUEUE_SERIAL);
   self.localStreams = [NSMutableDictionary new];
   self.localTracks = [NSMutableDictionary new];
   self.renders = [NSMutableDictionary new];
@@ -1059,8 +1064,8 @@ static BOOL FlutterWebRTCRejectClosedPeerConnection(RTCPeerConnection* peerConne
 
     RTCPeerConnection* peerConnection = self.peerConnections[peerConnectionId];
     if (peerConnection) {
-      // Closing twice is harmless, the native peer connection ignores the second call.
-      [peerConnection close];
+      // The plugin's own bookkeeping stays on the platform thread; only the
+      // native close moves off it (below).
       peerConnection.closedByPlugin = YES;
 
       // Clean up peerConnection's streams and tracks
@@ -1088,6 +1093,25 @@ static BOOL FlutterWebRTCRejectClosedPeerConnection(RTCPeerConnection* peerConne
         peerConnection.eventChannel = nil;
         [self.peerConnections removeObjectForKey:peerConnectionId];
       }
+
+      // -[RTCPeerConnection close] blocks its caller until the signaling and
+      // network threads have torn the connection down, which takes from a few
+      // hundred milliseconds to over a second. Since Flutter 3.29 the platform
+      // and UI threads are one thread on iOS, so on the platform thread that
+      // wait froze the app: no frames, timers or touches while a call ended.
+      // The native peer connection is thread-safe, so the close runs on a
+      // serial queue (in order, as Dart requested them; closing twice is
+      // harmless, the second call is ignored) and Dart gets its result once
+      // the connection is closed. The audio session is released after that,
+      // as before.
+      dispatch_async(_peerConnectionCloseQueue, ^{
+        [peerConnection close];
+        dispatch_async(dispatch_get_main_queue(), ^{
+          [self deactiveRtcAudioSession];
+          result(nil);
+        });
+      });
+      return;
     }
     [self deactiveRtcAudioSession];
     result(nil);
