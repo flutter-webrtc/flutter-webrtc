@@ -603,7 +603,7 @@ class RTCPeerConnectionNative extends RTCPeerConnection {
       final response = await WebRTC.invokeMethod('addTrack', <String, dynamic>{
         'peerConnectionId': _peerConnectionId,
         'trackId': track.id,
-        'streamIds': [stream?.id]
+        'streamIds': [if (stream != null) stream.id]
       });
       return RTCRtpSenderNative.fromMap(response,
           peerConnectionId: _peerConnectionId);
