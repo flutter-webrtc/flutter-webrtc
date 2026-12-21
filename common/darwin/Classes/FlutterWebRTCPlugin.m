@@ -119,8 +119,6 @@ void postEvent(FlutterEventSink _Nullable sink, id _Nullable event) {
   BOOL _speakerOnButPreferBluetooth;
   AVAudioSessionPort _preferredInput;
   AudioManager* _audioManager;
-  // Serial queue for -[RTCPeerConnection close]: see peerConnectionClose.
-  dispatch_queue_t _peerConnectionCloseQueue;
 #if TARGET_OS_IPHONE || TARGET_OS_OSX
   FlutterRTCVideoPlatformViewFactory *_platformViewFactory;
 #endif
@@ -339,9 +337,6 @@ static BOOL FlutterWebRTCRejectClosedPeerConnection(RTCPeerConnection* peerConne
   FlutterWebRTCApplyFieldTrials();
 
   self.peerConnections = [NSMutableDictionary new];
-  _peerConnectionCloseQueue =
-      dispatch_queue_create("com.cloudwebrtc.flutterwebrtc.peerConnectionClose",
-                            DISPATCH_QUEUE_SERIAL);
   self.localStreams = [NSMutableDictionary new];
   self.localTracks = [NSMutableDictionary new];
   self.renders = [NSMutableDictionary new];
@@ -685,7 +680,9 @@ static BOOL FlutterWebRTCRejectClosedPeerConnection(RTCPeerConnection* peerConne
     NSString* peerConnectionId = argsMap[@"peerConnectionId"];
     RTCPeerConnection* peerConnection = self.peerConnections[peerConnectionId];
     if (peerConnection) {
-      [self peerConnectionCreateOffer:constraints peerConnection:peerConnection result:result];
+      [peerConnection flutterRunOperation:^(FlutterResult onMain) {
+        [self peerConnectionCreateOffer:constraints peerConnection:peerConnection result:onMain];
+      } result:result];
     } else {
       result([FlutterError
           errorWithCode:[NSString stringWithFormat:@"%@Failed", call.method]
@@ -698,7 +695,9 @@ static BOOL FlutterWebRTCRejectClosedPeerConnection(RTCPeerConnection* peerConne
     NSString* peerConnectionId = argsMap[@"peerConnectionId"];
     RTCPeerConnection* peerConnection = self.peerConnections[peerConnectionId];
     if (peerConnection) {
-      [self peerConnectionCreateAnswer:constraints peerConnection:peerConnection result:result];
+      [peerConnection flutterRunOperation:^(FlutterResult onMain) {
+        [self peerConnectionCreateAnswer:constraints peerConnection:peerConnection result:onMain];
+      } result:result];
     } else {
       result([FlutterError
           errorWithCode:[NSString stringWithFormat:@"%@Failed", call.method]
@@ -773,9 +772,11 @@ static BOOL FlutterWebRTCRejectClosedPeerConnection(RTCPeerConnection* peerConne
     RTCSessionDescription* description = [[RTCSessionDescription alloc] initWithType:sdpType
                                                                                  sdp:sdp];
     if (peerConnection) {
-      [self peerConnectionSetLocalDescription:description
-                               peerConnection:peerConnection
-                                       result:result];
+      [peerConnection flutterRunOperation:^(FlutterResult onMain) {
+        [self peerConnectionSetLocalDescription:description
+                                 peerConnection:peerConnection
+                                         result:onMain];
+      } result:result];
     } else {
       result([FlutterError
           errorWithCode:[NSString stringWithFormat:@"%@Failed", call.method]
@@ -793,9 +794,11 @@ static BOOL FlutterWebRTCRejectClosedPeerConnection(RTCPeerConnection* peerConne
                                                                                  sdp:sdp];
 
     if (peerConnection) {
-      [self peerConnectionSetRemoteDescription:description
-                                peerConnection:peerConnection
-                                        result:result];
+      [peerConnection flutterRunOperation:^(FlutterResult onMain) {
+        [self peerConnectionSetRemoteDescription:description
+                                  peerConnection:peerConnection
+                                          result:onMain];
+      } result:result];
     } else {
       result([FlutterError
           errorWithCode:[NSString stringWithFormat:@"%@Failed", call.method]
@@ -854,7 +857,9 @@ static BOOL FlutterWebRTCRejectClosedPeerConnection(RTCPeerConnection* peerConne
     RTCPeerConnection* peerConnection = self.peerConnections[peerConnectionId];
 
     if (peerConnection) {
-      [self peerConnectionAddICECandidate:candidate peerConnection:peerConnection result:result];
+      [peerConnection flutterRunOperation:^(FlutterResult onMain) {
+        [self peerConnectionAddICECandidate:candidate peerConnection:peerConnection result:onMain];
+      } result:result];
     } else {
       result([FlutterError
           errorWithCode:[NSString stringWithFormat:@"%@Failed", call.method]
@@ -1099,18 +1104,17 @@ static BOOL FlutterWebRTCRejectClosedPeerConnection(RTCPeerConnection* peerConne
       // hundred milliseconds to over a second. Since Flutter 3.29 the platform
       // and UI threads are one thread on iOS, so on the platform thread that
       // wait froze the app: no frames, timers or touches while a call ended.
-      // The native peer connection is thread-safe, so the close runs on a
-      // serial queue (in order, as Dart requested them; closing twice is
-      // harmless, the second call is ignored) and Dart gets its result once
-      // the connection is closed. The audio session is released after that,
-      // as before.
-      dispatch_async(_peerConnectionCloseQueue, ^{
+      // The close runs on the connection's own queue instead, after the
+      // operations queued before it (closing twice is harmless, the second
+      // call is ignored), and Dart gets its result once the connection is
+      // closed. The audio session is released after that, as before.
+      [peerConnection flutterRunOperation:^(FlutterResult onMain) {
         [peerConnection close];
-        dispatch_async(dispatch_get_main_queue(), ^{
-          [self deactiveRtcAudioSession];
-          result(nil);
-        });
-      });
+        onMain(nil);
+      } result:^(id value) {
+        [self deactiveRtcAudioSession];
+        result(value);
+      }];
       return;
     }
     [self deactiveRtcAudioSession];
@@ -1417,13 +1421,17 @@ static BOOL FlutterWebRTCRejectClosedPeerConnection(RTCPeerConnection* peerConne
     NSString* peerConnectionId = argsMap[@"peerConnectionId"];
     RTCPeerConnection* peerConnection = self.peerConnections[peerConnectionId];
     if (peerConnection) {
-      RTCSessionDescription* sdp = peerConnection.localDescription;
-      if (nil == sdp) {
-        result(nil);
-      } else {
-        NSString* type = [RTCSessionDescription stringForType:sdp.type];
-        result(@{@"sdp" : sdp.sdp, @"type" : type});
-      }
+      // Reading the description blocks on the signaling thread too, and must
+      // see the effect of the set...Description calls queued before it.
+      [peerConnection flutterRunOperation:^(FlutterResult onMain) {
+        RTCSessionDescription* sdp = peerConnection.localDescription;
+        if (nil == sdp) {
+          onMain(nil);
+        } else {
+          NSString* type = [RTCSessionDescription stringForType:sdp.type];
+          onMain(@{@"sdp" : sdp.sdp, @"type" : type});
+        }
+      } result:result];
     } else {
       result([FlutterError
           errorWithCode:[NSString stringWithFormat:@"%@Failed", call.method]
@@ -1435,13 +1443,17 @@ static BOOL FlutterWebRTCRejectClosedPeerConnection(RTCPeerConnection* peerConne
     NSString* peerConnectionId = argsMap[@"peerConnectionId"];
     RTCPeerConnection* peerConnection = self.peerConnections[peerConnectionId];
     if (peerConnection) {
-      RTCSessionDescription* sdp = peerConnection.remoteDescription;
-      if (nil == sdp) {
-        result(nil);
-      } else {
-        NSString* type = [RTCSessionDescription stringForType:sdp.type];
-        result(@{@"sdp" : sdp.sdp, @"type" : type});
-      }
+      // Reading the description blocks on the signaling thread too, and must
+      // see the effect of the set...Description calls queued before it.
+      [peerConnection flutterRunOperation:^(FlutterResult onMain) {
+        RTCSessionDescription* sdp = peerConnection.remoteDescription;
+        if (nil == sdp) {
+          onMain(nil);
+        } else {
+          NSString* type = [RTCSessionDescription stringForType:sdp.type];
+          onMain(@{@"sdp" : sdp.sdp, @"type" : type});
+        }
+      } result:result];
     } else {
       result([FlutterError
           errorWithCode:[NSString stringWithFormat:@"%@Failed", call.method]
