@@ -19,7 +19,40 @@ FlutterWebRTC::FlutterWebRTC(FlutterWebRTCPlugin* plugin)
       FlutterFrameCryptor::FlutterFrameCryptor(this),
       FlutterDataPacketCryptor::FlutterDataPacketCryptor(this) {}
 
-FlutterWebRTC::~FlutterWebRTC() {}
+FlutterWebRTC::~FlutterWebRTC() {
+  // On engine shutdown the plugin is destroyed on the platform thread while
+  // the raster thread and the libwebrtc threads still run. Detach everything
+  // they call back into before ~FlutterWebRTCBase frees it.
+  DisposeAllRenderers();
+  for (auto& entry : data_channel_observers_) {
+    scoped_refptr<RTCDataChannel> data_channel = entry.second->data_channel();
+    if (data_channel) {
+      data_channel->UnregisterObserver();
+    }
+  }
+  for (auto& entry : peerconnection_observers_) {
+    scoped_refptr<RTCPeerConnection> pc = entry.second->peerconnection();
+    if (pc) {
+      pc->Close();
+      pc->DeRegisterRTCPeerConnectionObserver();
+    }
+  }
+  for (auto& entry : peerconnections_) {
+    entry.second->Close();
+  }
+  for (auto& entry : video_capturers_) {
+    if (entry.second) {
+      entry.second->StopCapture();
+    }
+  }
+  video_capturers_.clear();
+  video_sources_.clear();
+  local_tracks_.clear();
+  local_streams_.clear();
+  data_channel_observers_.clear();
+  peerconnection_observers_.clear();
+  peerconnections_.clear();
+}
 
 void FlutterWebRTC::HandleMethodCall(
     const MethodCallProxy& method_call,
