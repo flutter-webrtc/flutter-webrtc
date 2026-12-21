@@ -45,7 +45,7 @@ Add `flutter_webrtc` as a [dependency in your pubspec.yaml file](https://flutter
 
 ### Transceiver IDs
 
-Treat `RTCRtpTransceiver.transceiverId` as an opaque identifier scoped to one peer connection. Its format varies by platform. On Android, iOS, and macOS, the ID stays stable across negotiation and calls to `getTransceivers()`.
+Treat `RTCRtpTransceiver.transceiverId` as an opaque identifier scoped to one peer connection. Its format varies by platform. On Android, iOS, macOS, and the web, the ID stays stable across negotiation and calls to `getTransceivers()`.
 
 Use `mid` to match a transceiver to an SDP media section. If the original object still has an empty `mid` after negotiation, call `getTransceivers()` and find the entry with the same `transceiverId` to read its assigned `mid`.
 
