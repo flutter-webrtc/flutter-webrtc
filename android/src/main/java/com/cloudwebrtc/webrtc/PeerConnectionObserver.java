@@ -232,12 +232,11 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
     }
   }
 
+  // WebRTC has no transceiver id, and either half of this one can repeat.
   // Re-adding a local track can reuse its sender id, but gets a fresh receiver id.
   // A remote offer can reuse a receiver id, but gets a fresh sender id.
   private static String transceiverId(RtpTransceiver transceiver) {
-    RtpSender sender = transceiver.getSender();
-    RtpReceiver receiver = transceiver.getReceiver();
-    return sender != null && receiver != null ? sender.id() + ":" + receiver.id() : "";
+    return transceiver.getSender().id() + ":" + transceiver.getReceiver().id();
   }
 
   RtpTransceiver getRtpTransceiverById(String id) {
