@@ -20,11 +20,14 @@ Future<RTCRtpTransceiver> _add(RTCPeerConnection pc, RTCRtpMediaType kind) =>
       init: RTCRtpTransceiverInit(direction: TransceiverDirection.SendOnly),
     );
 
-Future<void> _negotiate(RTCPeerConnection a, RTCPeerConnection b) async {
+/// [remoteOffer] edits the offer that [b] receives.
+Future<void> _negotiate(RTCPeerConnection a, RTCPeerConnection b,
+    {String Function(String sdp)? remoteOffer}) async {
   // The default offer requests audio and video, adding extra transceivers.
   final offer = await a.createOffer({});
   await a.setLocalDescription(offer);
-  await b.setRemoteDescription(offer);
+  await b.setRemoteDescription(RTCSessionDescription(
+      remoteOffer?.call(offer.sdp!) ?? offer.sdp, offer.type));
   final answer = await b.createAnswer({});
   await b.setLocalDescription(answer);
   await a.setRemoteDescription(answer);
@@ -65,7 +68,7 @@ void main() {
     expect(_videoCodecs((await pc.createOffer()).sdp!).first, target);
   });
 
-  test('a transceiver is still found once setLocalDescription gave it a mid',
+  test('a transceiver keeps its id once setLocalDescription gave it a mid',
       () async {
     final pc = await _pc();
     await _add(pc, RTCRtpMediaType.RTCRtpMediaTypeAudio);
@@ -75,7 +78,7 @@ void main() {
     await video.setDirection(TransceiverDirection.Inactive);
 
     final same = (await pc.getTransceivers())
-        .where((t) => t.sender.senderId == video.sender.senderId)
+        .where((t) => t.transceiverId == video.transceiverId)
         .single;
     expect(same.mid, isNotEmpty);
     expect(await same.getDirection(), TransceiverDirection.Inactive);
@@ -171,20 +174,6 @@ void main() {
         await remoteReplacement.getDirection(), TransceiverDirection.RecvOnly);
   });
 
-  test('an object keeps its id once setLocalDescription gave it a mid',
-      () async {
-    final pc = await _pc();
-    await _add(pc, RTCRtpMediaType.RTCRtpMediaTypeAudio);
-    final video = await _add(pc, RTCRtpMediaType.RTCRtpMediaTypeVideo);
-    await pc.setLocalDescription(await pc.createOffer());
-
-    final same = (await pc.getTransceivers())
-        .where((t) => t.sender.senderId == video.sender.senderId)
-        .single;
-    expect(same.mid, isNotEmpty);
-    expect(same.transceiverId, video.transceiverId);
-  });
-
   test('the object addTransceiver returned works after getTransceivers',
       () async {
     final pc = await _pc();
@@ -239,37 +228,29 @@ void main() {
 
     // Emulates a server that moves one track between two media sections. Both
     // sections use the same track id, and the one that sends nothing has none.
-    Future<void> negotiate(int expectedEvents) async {
-      final offer = await a.createOffer({});
-      await a.setLocalDescription(offer);
-      var sdp = offer.sdp!;
-      if (second != null) {
-        sdp = sdp.replaceAll(second.sender.senderId, first.sender.senderId);
-      }
-      sdp = sdp.split('\r\nm=').map((section) {
-        if (!section.contains('\r\na=inactive')) return section;
-        return section
-            .split('\r\n')
-            .where((l) => !l.startsWith('a=msid:') && !l.startsWith('a=ssrc'))
-            .join('\r\n');
-      }).join('\r\nm=');
-      await b.setRemoteDescription(RTCSessionDescription(sdp, offer.type));
-      final answer = await b.createAnswer({});
-      await b.setLocalDescription(answer);
-      await a.setRemoteDescription(answer);
-      for (var i = 0; i < 100 && events.length < expectedEvents; i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-      }
-    }
+    String moveTrack(String sdp) => sdp
+        .replaceAll(second!.sender.senderId, first.sender.senderId)
+        .split('\r\nm=')
+        .map((section) => section.contains('\r\na=inactive')
+            ? section
+                .split('\r\n')
+                .where(
+                    (l) => !l.startsWith('a=msid:') && !l.startsWith('a=ssrc'))
+                .join('\r\n')
+            : section)
+        .join('\r\nm=');
 
-    await negotiate(1);
+    await _negotiate(a, b);
     await first.setDirection(TransceiverDirection.Inactive);
     second = await _add(a, RTCRtpMediaType.RTCRtpMediaTypeVideo);
-    await negotiate(2);
+    await _negotiate(a, b, remoteOffer: moveTrack);
     await second.setDirection(TransceiverDirection.Inactive);
     await first.setDirection(TransceiverDirection.SendOnly);
-    await negotiate(3);
+    await _negotiate(a, b, remoteOffer: moveTrack);
 
+    for (var i = 0; i < 100 && events.length < 3; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
     final all = await b.getTransceivers();
     expect(all, hasLength(2));
     expect(all[1].receiver.receiverId, all[0].receiver.receiverId);
