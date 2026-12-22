@@ -227,6 +227,9 @@ public class MethodCallHandlerImpl implements MethodCallHandler, StateProvider {
     synchronized (localTracks) {
       for (final LocalTrack track : localTracks.values()) {
         try {
+          if (track instanceof LocalVideoTrack) {
+            ((LocalVideoTrack) track).onTrackDisposed();
+          }
           track.dispose();
         } catch (Exception e) {
           Log.w(TAG, "dispose(): error disposing local track", e);
@@ -594,7 +597,10 @@ public class MethodCallHandlerImpl implements MethodCallHandler, StateProvider {
         }
         for (VideoTrack track : stream.videoTracks) {
           synchronized (localTracks) {
-            localTracks.put(track.id(), new LocalVideoTrack(track));
+            // Keep the existing wrapper: it holds the track's video processors.
+            if (!localTracks.containsKey(track.id())) {
+              localTracks.put(track.id(), new LocalVideoTrack(track));
+            }
           }
           Map<String, Object> trackMap = new HashMap<>();
           trackMap.put("enabled", track.enabled());
@@ -1929,8 +1935,16 @@ public class MethodCallHandlerImpl implements MethodCallHandler, StateProvider {
     if (track instanceof LocalVideoTrack) {
       getUserMediaImpl.removeVideoCapturer(trackId);
     }
+    removeLocalTrack(trackId);
+  }
+
+  private void removeLocalTrack(final String trackId) {
+    LocalTrack track;
     synchronized (localTracks) {
-      localTracks.remove(trackId);
+      track = localTracks.remove(trackId);
+    }
+    if (track instanceof LocalVideoTrack) {
+      ((LocalVideoTrack) track).onTrackDisposed();
     }
   }
 
@@ -2024,15 +2038,13 @@ public class MethodCallHandlerImpl implements MethodCallHandler, StateProvider {
       return;
     }
     track.setEnabled(false); // should we do this?
-    synchronized (localTracks) {
-      localTracks.remove(_trackId);
-    }
     if (track.kind().equals("audio")) {
       stream.removeTrack((AudioTrack) track.track);
     } else if (track.kind().equals("video")) {
       stream.removeTrack((VideoTrack) track.track);
       getUserMediaImpl.removeVideoCapturer(_trackId);
     }
+    removeLocalTrack(_trackId);
   }
 
   public ConstraintsMap getCameraInfo(int index) {
@@ -2330,10 +2342,8 @@ public class MethodCallHandlerImpl implements MethodCallHandler, StateProvider {
     for (VideoTrack track : videoTracks) {
       try {
         String trackId = track.id();
-        synchronized (localTracks) {
-          localTracks.remove(trackId);
-        }
         getUserMediaImpl.removeVideoCapturer(trackId);
+        removeLocalTrack(trackId);
         stream.removeTrack(track);
       } catch (IllegalStateException e) {
         Log.d(TAG, "streamDispose(): video track already disposed, skipping");
