@@ -2741,18 +2741,8 @@ static NSString* FlutterWebRTCTransceiverId(RTCRtpTransceiver* transceiver) {
 }
 
 - (RTCRtpTransceiver*)getRtpTransceiverById:(RTCPeerConnection*)peerConnection Id:(NSString*)Id {
-  if (Id.length == 0) {
-    return nil;
-  }
-  NSArray<RTCRtpTransceiver*>* transceivers = peerConnection.transceivers;
-  for (RTCRtpTransceiver* transceiver in transceivers) {
+  for (RTCRtpTransceiver* transceiver in peerConnection.transceivers) {
     if ([FlutterWebRTCTransceiverId(transceiver) isEqualToString:Id]) {
-      return transceiver;
-    }
-  }
-  // Older callers pass the negotiated mid as the transceiver id.
-  for (RTCRtpTransceiver* transceiver in transceivers) {
-    if ([transceiver.mid isEqualToString:Id]) {
       return transceiver;
     }
   }

@@ -240,19 +240,9 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
   }
 
   RtpTransceiver getRtpTransceiverById(String id) {
-    if (id == null || id.isEmpty()) {
-      return null;
-    }
-    List<RtpTransceiver> transceivers = peerConnection.getTransceivers();
-    for (RtpTransceiver t : transceivers) {
-      if (id.equals(transceiverId(t))) {
-        return t;
-      }
-    }
-    // Older callers pass the negotiated mid as the transceiver id.
-    for (RtpTransceiver t : transceivers) {
-      if (id.equals(t.getMid())) {
-        return t;
+    for (RtpTransceiver transceiver : peerConnection.getTransceivers()) {
+      if (transceiverId(transceiver).equals(id)) {
+        return transceiver;
       }
     }
     return null;
