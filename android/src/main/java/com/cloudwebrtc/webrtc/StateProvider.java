@@ -24,6 +24,8 @@ public interface StateProvider {
 
   LocalTrack getLocalTrack(String trackId);
 
+  void streamDispose(String streamId);
+
   void onRemoteTrackAdded(
       String peerConnectionId, String streamId, MediaStreamTrack track);
 

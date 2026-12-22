@@ -678,7 +678,28 @@ public class GetUserMediaImpl {
         successResult.putString("streamId", streamId);
         successResult.putArray("audioTracks", audioTracks.toArrayList());
         successResult.putArray("videoTracks", videoTracks.toArrayList());
-        result.success(successResult.toMap());
+        CameraEventsHandler camera = null;
+        for (VideoTrack track : mediaStream.videoTracks) {
+            VideoCapturerInfoEx info = mVideoCapturers.get(track.id());
+            if (info != null) camera = info.cameraEventsHandler;
+        }
+        if (camera == null) {
+            result.success(successResult.toMap());
+            return;
+        }
+        // The camera takes a moment to open: not on the main thread, which draws the app.
+        final CameraEventsHandler opening = camera;
+        new Thread(() -> {
+            final boolean opened = opening.waitForCameraOpen();
+            new Handler(Looper.getMainLooper()).post(() -> {
+                if (opened) {
+                    result.success(successResult.toMap());
+                } else {
+                    stateProvider.streamDispose(streamId);
+                    resultError("getUserMedia", "The camera could not be opened.", result);
+                }
+            });
+        }, "getUserMedia").start();
     }
 
     private boolean isFacing = true;
@@ -871,9 +892,6 @@ public class GetUserMediaImpl {
         info.videoSource = videoSource;
         info.facingMode = facingMode;
         videoCapturer.startCapture(targetWidth, targetHeight, targetFps);
-
-        cameraEventsHandler.waitForCameraOpen();
-
 
         String trackId = stateProvider.getNextTrackUUID();
         mVideoCapturers.put(trackId, info);

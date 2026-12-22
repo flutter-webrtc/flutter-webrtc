@@ -2314,6 +2314,7 @@ public class MethodCallHandlerImpl implements MethodCallHandler, StateProvider {
     return false;
   }
 
+  @Override
   public void streamDispose(final String streamId) {
     MediaStream stream = localStreams.get(streamId);
     if (stream != null) {
