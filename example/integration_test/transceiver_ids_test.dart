@@ -227,4 +227,56 @@ void main() {
     expect(again.map((t) => t.transceiverId),
         [audio.transceiverId, video.transceiverId]);
   });
+
+  test('onTrack reports its own transceiver when receiver ids repeat',
+      () async {
+    final a = await _pc();
+    final b = await _pc();
+    final events = <RTCTrackEvent>[];
+    b.onTrack = events.add;
+    final first = await _add(a, RTCRtpMediaType.RTCRtpMediaTypeVideo);
+    RTCRtpTransceiver? second;
+
+    // Emulates a server that moves one track between two media sections. Both
+    // sections use the same track id, and the one that sends nothing has none.
+    Future<void> negotiate(int expectedEvents) async {
+      final offer = await a.createOffer({});
+      await a.setLocalDescription(offer);
+      var sdp = offer.sdp!;
+      if (second != null) {
+        sdp = sdp.replaceAll(second.sender.senderId, first.sender.senderId);
+      }
+      sdp = sdp.split('\r\nm=').map((section) {
+        if (!section.contains('\r\na=inactive')) return section;
+        return section
+            .split('\r\n')
+            .where((l) => !l.startsWith('a=msid:') && !l.startsWith('a=ssrc'))
+            .join('\r\n');
+      }).join('\r\nm=');
+      await b.setRemoteDescription(RTCSessionDescription(sdp, offer.type));
+      final answer = await b.createAnswer({});
+      await b.setLocalDescription(answer);
+      await a.setRemoteDescription(answer);
+      for (var i = 0; i < 100 && events.length < expectedEvents; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+    }
+
+    await negotiate(1);
+    await first.setDirection(TransceiverDirection.Inactive);
+    second = await _add(a, RTCRtpMediaType.RTCRtpMediaTypeVideo);
+    await negotiate(2);
+    await second.setDirection(TransceiverDirection.Inactive);
+    await first.setDirection(TransceiverDirection.SendOnly);
+    await negotiate(3);
+
+    final all = await b.getTransceivers();
+    expect(all, hasLength(2));
+    expect(all[1].receiver.receiverId, all[0].receiver.receiverId);
+    expect(events.map((e) => e.transceiver!.transceiverId), [
+      all[0].transceiverId,
+      all[1].transceiverId,
+      all[0].transceiverId,
+    ]);
+  });
 }
