@@ -39,11 +39,11 @@ class RTCDataChannelNative extends RTCDataChannel {
   int? _dataChannelId;
   RTCDataChannelState? _state;
   StreamSubscription<dynamic>? _eventSubscription;
-  bool _isClosed = false;
+  Completer<void>? _closeCompleter;
 
   /// Whether close() has run on this channel. Owners use it to drop channels
   /// they no longer have to close.
-  bool get isClosed => _isClosed;
+  bool get isClosed => _closeCompleter != null;
 
   @override
   RTCDataChannelState? get state => _state;
@@ -68,7 +68,7 @@ class RTCDataChannelNative extends RTCDataChannel {
     // Nothing to report once the channel is closed. The controller guards
     // below cover the other case, where the app's callback closes this channel
     // or its peer connection while the event is being delivered.
-    if (_isClosed) {
+    if (isClosed) {
       return;
     }
     final Map<dynamic, dynamic> map = event;
@@ -137,7 +137,7 @@ class RTCDataChannelNative extends RTCDataChannel {
 
   @override
   Future<void> send(RTCDataChannelMessage message) async {
-    if (_isClosed) {
+    if (isClosed) {
       throw Exception('Can\'t send: The RTCDataChannel is closed');
     }
     await WebRTC.invokeMethod('dataChannelSend', <String, dynamic>{
@@ -149,22 +149,25 @@ class RTCDataChannelNative extends RTCDataChannel {
   }
 
   @override
-  Future<void> close() async {
-    // The first call wins. Owners close their channels on dispose without
-    // knowing whether the app already did, and the platform side only knows
-    // the channel once.
-    if (_isClosed) {
-      return;
-    }
-    _isClosed = true;
+  Future<void> close() {
+    final pending = _closeCompleter;
+    if (pending != null) return pending.future;
+
+    // Publish the future before onDataChannelState can call close() again.
+    final completer = _closeCompleter = Completer<void>();
+    completer.complete(_close());
+    return completer.future;
+  }
+
+  Future<void> _close() async {
     _state = RTCDataChannelState.RTCDataChannelClosed;
     onDataChannelState?.call(_state!);
     if (!_stateChangeController.isClosed) {
       _stateChangeController.add(_state!);
     }
+    await _eventSubscription?.cancel();
     await _stateChangeController.close();
     await _messageController.close();
-    await _eventSubscription?.cancel();
     await WebRTC.invokeMethod('dataChannelClose', <String, dynamic>{
       'peerConnectionId': _peerConnectionId,
       'dataChannelId': _flutterId
