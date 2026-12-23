@@ -662,10 +662,14 @@ void FlutterWebRTC::HandleMethodCall(
       return;
     }
 
-    scoped_refptr<RTCMediaTrack> track = MediaTracksForId(trackId);
+    // Look in the stream, not in local_tracks_: a stopped track is no longer
+    // there.
+    scoped_refptr<RTCMediaTrack> track = stream->FindAudioTrack(trackId);
     if (track == nullptr) {
-      result->Error("MediaStreamRemoveTrack",
-                    "MediaStreamRemoveTrack() track is null");
+      track = stream->FindVideoTrack(trackId);
+    }
+    if (track == nullptr) {
+      result->Success();
       return;
     }
 
