@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'package:webrtc_interface/webrtc_interface.dart';
@@ -123,6 +124,23 @@ class MediaDeviceNative extends MediaDevices {
               label: e['label']),
         )
         .toList();
+  }
+
+  // Keep in sync with the native getUserMedia constraint parsing.
+  @override
+  MediaTrackSupportedConstraints getSupportedConstraints() {
+    final isWindowsOrLinux = defaultTargetPlatform == TargetPlatform.windows ||
+        defaultTargetPlatform == TargetPlatform.linux;
+    return MediaTrackSupportedConstraints(
+      width: true,
+      height: true,
+      frameRate: true,
+      deviceId: !isWindowsOrLinux,
+      facingMode: !isWindowsOrLinux,
+      echoCancellation: isWindowsOrLinux,
+      noiseSuppression: isWindowsOrLinux,
+      autoGainControl: isWindowsOrLinux,
+    );
   }
 
   @override
