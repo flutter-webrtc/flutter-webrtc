@@ -30,6 +30,8 @@ class FlutterScreenCapture : public MediaListObserver,
   void GetDisplayMedia(const EncodableMap& constraints,
                        std::unique_ptr<MethodResultProxy> result);
 
+  void SystemPicksSource(std::unique_ptr<MethodResultProxy> result);
+
   void GetDesktopSources(const EncodableList& types,
                          std::unique_ptr<MethodResultProxy> result);
 
