@@ -1007,31 +1007,28 @@ static BOOL FlutterWebRTCRejectClosedPeerConnection(RTCPeerConnection* peerConne
     NSString* streamId = argsMap[@"streamId"];
     NSString* trackId = argsMap[@"trackId"];
     RTCMediaStream* stream = self.localStreams[streamId];
-    if (stream) {
-        id<LocalTrack> track = self.localTracks[trackId];
-      if (track != nil) {
-          if ([track isKindOfClass:[LocalAudioTrack class]]) {
-          RTCAudioTrack* audioTrack = ((LocalAudioTrack*)track).audioTrack;
-          [stream removeAudioTrack:audioTrack];
-      } else if ([track isKindOfClass:[LocalVideoTrack class]]) {
-          RTCVideoTrack* videoTrack = ((LocalVideoTrack*)track).videoTrack;
-          [stream removeVideoTrack:videoTrack];
-        }
-      } else {
-        result([FlutterError errorWithCode:@"mediaStreamRemoveTrack: Track is nil"
-                                   message:nil
-                                   details:nil]);
-      }
-    } else {
+    if (!stream) {
       result([FlutterError errorWithCode:@"mediaStreamRemoveTrack: Stream is nil"
                                  message:nil
                                  details:nil]);
+      return;
+    }
+    // Look in the stream, not in localTracks: a stopped track is no longer there.
+    for (RTCAudioTrack* track in stream.audioTracks) {
+      if ([track.trackId isEqualToString:trackId]) {
+        [stream removeAudioTrack:track];
+      }
+    }
+    for (RTCVideoTrack* track in stream.videoTracks) {
+      if ([track.trackId isEqualToString:trackId]) {
+        [stream removeVideoTrack:track];
+      }
     }
     result(nil);
   } else if ([@"trackDispose" isEqualToString:call.method]) {
     NSDictionary* argsMap = call.arguments;
     NSString* trackId = argsMap[@"trackId"];
-    BOOL audioTrack = NO;
+    BOOL audioTrack = [_localTracks[trackId] isKindOfClass:[LocalAudioTrack class]];
     for (NSString* streamId in self.localStreams) {
       RTCMediaStream* stream = [self.localStreams objectForKey:streamId];
       for (RTCAudioTrack* track in stream.audioTracks) {
@@ -1043,15 +1040,16 @@ static BOOL FlutterWebRTCRejectClosedPeerConnection(RTCPeerConnection* peerConne
       for (RTCVideoTrack* track in stream.videoTracks) {
         if ([trackId isEqualToString:track.trackId]) {
           [stream removeVideoTrack:track];
-          CapturerStopHandler stopHandler = self.videoCapturerStopHandlers[track.trackId];
-          if (stopHandler) {
-            stopHandler(^{
-              NSLog(@"video capturer stopped, trackID = %@", track.trackId);
-            });
-            [self.videoCapturerStopHandlers removeObjectForKey:track.trackId];
-          }
         }
       }
+    }
+    // Outside the loop: removeTrack may have taken the track out of its stream.
+    CapturerStopHandler stopHandler = self.videoCapturerStopHandlers[trackId];
+    if (stopHandler) {
+      stopHandler(^{
+        NSLog(@"video capturer stopped, trackID = %@", trackId);
+      });
+      [self.videoCapturerStopHandlers removeObjectForKey:trackId];
     }
     [_localTracks removeObjectForKey:trackId];
     if (audioTrack) {

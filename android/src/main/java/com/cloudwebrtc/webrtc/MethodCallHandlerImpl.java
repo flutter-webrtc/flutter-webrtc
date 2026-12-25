@@ -1993,28 +1993,24 @@ public class MethodCallHandlerImpl implements MethodCallHandler, StateProvider {
 
   public void mediaStreamRemoveTrack(final String streamId, final String trackId, Result result) {
     MediaStream mediaStream = localStreams.get(streamId);
-    if (mediaStream != null) {
-      LocalTrack track;
-      synchronized (localTracks) {
-        track = localTracks.get(trackId);
-      }
-      if (track != null) {
-        String kind = track.kind();
-        if (kind.equals("audio")) {
-          mediaStream.removeTrack((AudioTrack) track.track);
-          result.success(null);
-        } else if (kind.equals("video")) {
-          mediaStream.removeTrack((VideoTrack) track.track);
-          result.success(null);
-        } else {
-          resultError("mediaStreamRemoveTrack", "mediaStreamRemoveTrack() track [" + trackId + "] has unsupported type: " + kind, result);
-        }
-      } else {
-        resultError("mediaStreamRemoveTrack", "mediaStreamRemoveTrack() track [" + trackId + "] is null", result);
-      }
-    } else {
+    if (mediaStream == null) {
       resultError("mediaStreamRemoveTrack", "mediaStreamRemoveTrack() stream [" + streamId + "] is null", result);
+      return;
     }
+    // Look in the stream, not in localTracks: a stopped track is no longer there.
+    for (AudioTrack track : mediaStream.audioTracks) {
+      if (!track.isDisposed() && track.id().equals(trackId)) {
+        mediaStream.removeTrack(track);
+        break;
+      }
+    }
+    for (VideoTrack track : mediaStream.videoTracks) {
+      if (!track.isDisposed() && track.id().equals(trackId)) {
+        mediaStream.removeTrack(track);
+        break;
+      }
+    }
+    result.success(null);
   }
 
   public void mediaStreamTrackRelease(final String streamId, final String _trackId) {
