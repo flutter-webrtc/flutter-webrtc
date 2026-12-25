@@ -849,11 +849,26 @@ static BOOL FlutterWebRTCRejectClosedPeerConnection(RTCPeerConnection* peerConne
     if (![sdpMLineIndexValue isKindOfClass:[NSNull class]]) {
       sdpMLineIndex = ((NSNumber*)candMap[@"sdpMLineIndex"]).intValue;
     }
-    NSString* sdpMid = candMap[@"sdpMid"];
+    id sdpMidValue = candMap[@"sdpMid"];
+    BOOL hasSdpMid = [sdpMidValue isKindOfClass:[NSString class]];
+    BOOL endOfCandidates = ![sdp isKindOfClass:[NSString class]] || sdp.length == 0;
+    if (endOfCandidates && self.peerConnections[peerConnectionId]) {
+      result(nil);
+      return;
+    }
+    if (!endOfCandidates && !hasSdpMid && ![sdpMLineIndexValue isKindOfClass:[NSNumber class]]) {
+      result([FlutterError
+          errorWithCode:[NSString stringWithFormat:@"%@Failed", call.method]
+                message:@"Error: candidate is missing both sdpMid and sdpMLineIndex!"
+                details:nil]);
+      return;
+    }
 
-    RTCIceCandidate* candidate = [[RTCIceCandidate alloc] initWithSdp:sdp
-                                                        sdpMLineIndex:sdpMLineIndex
-                                                               sdpMid:sdpMid];
+    RTCIceCandidate* candidate =
+        endOfCandidates ? nil
+                        : [[RTCIceCandidate alloc] initWithSdp:sdp
+                                                 sdpMLineIndex:sdpMLineIndex
+                                                        sdpMid:hasSdpMid ? sdpMidValue : @""];
     RTCPeerConnection* peerConnection = self.peerConnections[peerConnectionId];
 
     if (peerConnection) {
