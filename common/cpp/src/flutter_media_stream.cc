@@ -28,6 +28,70 @@ std::string SanitizeDeviceIdFromVideoBuffers(const char* name, const char* guid)
   return SanitizeUtf8ForFlutter(raw);
 }
 
+const char kDefaultDeviceId[] = "default";
+
+using AudioDeviceNameGetter = int32_t (RTCAudioDevice::*)(uint16_t index,
+                                                          char* name,
+                                                          char* guid);
+
+// Finds the default communication device of Windows. Returns false on other
+// platforms, where this index is not supported.
+bool GetDefaultAudioDevice(RTCAudioDevice* audio_device,
+                           AudioDeviceNameGetter get_name,
+                           std::string* label,
+                           std::string* device_id) {
+#if defined(_WIN32)
+  // WebRTC accepts this index only to read the name, not to select the device.
+  const uint16_t kDefaultCommunicationDevice = static_cast<uint16_t>(-1);
+  char name[RTCAudioDevice::kAdmMaxDeviceNameSize + 1] = {0};
+  char guid[RTCAudioDevice::kAdmMaxGuidSize + 1] = {0};
+  if ((audio_device->*get_name)(kDefaultCommunicationDevice, name, guid) != 0) {
+    return false;
+  }
+  *label = SanitizeLabel(name);
+  *device_id = SanitizeDeviceIdFromAudioBuffers(name, guid);
+  return true;
+#else
+  return false;
+#endif
+}
+
+// Replaces "default" with the id of the device that it stands for now.
+std::string ResolveAudioDeviceId(RTCAudioDevice* audio_device,
+                                 AudioDeviceNameGetter get_name,
+                                 const std::string& device_id) {
+  std::string label;
+  std::string default_id;
+  if (device_id == kDefaultDeviceId &&
+      GetDefaultAudioDevice(audio_device, get_name, &label, &default_id)) {
+    return default_id;
+  }
+  return device_id;
+}
+
+void AddAudioSource(const std::string& label,
+                    const std::string& device_id,
+                    const char* kind,
+                    EncodableList* sources) {
+  EncodableMap audio;
+  audio[EncodableValue("label")] = EncodableValue(label);
+  audio[EncodableValue("deviceId")] = EncodableValue(device_id);
+  audio[EncodableValue("facing")] = "";
+  audio[EncodableValue("kind")] = EncodableValue(kind);
+  sources->push_back(EncodableValue(audio));
+}
+
+void AddDefaultAudioSource(RTCAudioDevice* audio_device,
+                           AudioDeviceNameGetter get_name,
+                           const char* kind,
+                           EncodableList* sources) {
+  std::string label;
+  std::string device_id;
+  if (GetDefaultAudioDevice(audio_device, get_name, &label, &device_id)) {
+    AddAudioSource("Default - " + label, kDefaultDeviceId, kind, sources);
+  }
+}
+
 }  // namespace
 
 FlutterMediaStream::FlutterMediaStream(FlutterWebRTCBase* base) : base_(base) {
@@ -211,11 +275,20 @@ void FlutterMediaStream::GetUserAudio(const EncodableMap& constraints,
   // deviceId
 
   if (enable_audio) {
-    char strRecordingName[256];
-    char strRecordingGuid[256];
+    char strRecordingName[256] = {0};
+    char strRecordingGuid[256] = {0};
+    bool is_default_source = false;
+    if (sourceId == "" || sourceId == kDefaultDeviceId) {
+      std::string label;
+      is_default_source = GetDefaultAudioDevice(
+          base_->audio_device_.get(), &RTCAudioDevice::RecordingDeviceName,
+          &label, &sourceId);
+    }
+
     int playout_devices = base_->audio_device_->PlayoutDevices();
     int recording_devices = base_->audio_device_->RecordingDevices();
 
+    bool recording_device_found = false;
     for (uint16_t i = 0; i < recording_devices; i++) {
       base_->audio_device_->RecordingDeviceName(i, strRecordingName,
                                                 strRecordingGuid);
@@ -224,10 +297,12 @@ void FlutterMediaStream::GetUserAudio(const EncodableMap& constraints,
               SanitizeDeviceIdFromAudioBuffers(strRecordingName,
                                                strRecordingGuid)) {
         base_->audio_device_->SetRecordingDevice(i);
+        recording_device_found = true;
       }
     }
 
-    if (sourceId == "") {
+    if (sourceId == "" || (is_default_source && !recording_device_found &&
+                           base_->audio_device_->RecordingDevices() > 0)) {
       base_->audio_device_->RecordingDeviceName(0, strRecordingName,
                                                 strRecordingGuid);
       sourceId = SanitizeDeviceIdFromAudioBuffers(strRecordingName,
@@ -235,6 +310,8 @@ void FlutterMediaStream::GetUserAudio(const EncodableMap& constraints,
       base_->audio_device_->SetRecordingDevice(0);
     }
 
+    // "default" is not resolved here: on the web this deviceId means the
+    // microphone, so it must not move the output.
     char strPlayoutName[256];
     char strPlayoutGuid[256];
     for (uint16_t i = 0; i < playout_devices; i++) {
@@ -432,6 +509,9 @@ void FlutterMediaStream::GetUserVideo(const EncodableMap& constraints,
 void FlutterMediaStream::GetSources(std::unique_ptr<MethodResultProxy> result) {
   EncodableList sources;
 
+  AddDefaultAudioSource(base_->audio_device_.get(),
+                        &RTCAudioDevice::RecordingDeviceName, "audioinput",
+                        &sources);
   int nb_audio_devices = base_->audio_device_->RecordingDevices();
   char strNameUTF8[RTCAudioDevice::kAdmMaxDeviceNameSize + 1] = {0};
   char strGuidUTF8[RTCAudioDevice::kAdmMaxGuidSize + 1] = {0};
@@ -440,25 +520,20 @@ void FlutterMediaStream::GetSources(std::unique_ptr<MethodResultProxy> result) {
     base_->audio_device_->RecordingDeviceName(i, strNameUTF8, strGuidUTF8);
     std::string device_id =
         SanitizeDeviceIdFromAudioBuffers(strNameUTF8, strGuidUTF8);
-    EncodableMap audio;
-    audio[EncodableValue("label")] = EncodableValue(SanitizeLabel(strNameUTF8));
-    audio[EncodableValue("deviceId")] = EncodableValue(device_id);
-    audio[EncodableValue("facing")] = "";
-    audio[EncodableValue("kind")] = "audioinput";
-    sources.push_back(EncodableValue(audio));
+    AddAudioSource(SanitizeLabel(strNameUTF8), device_id, "audioinput",
+                   &sources);
   }
 
+  AddDefaultAudioSource(base_->audio_device_.get(),
+                        &RTCAudioDevice::PlayoutDeviceName, "audiooutput",
+                        &sources);
   nb_audio_devices = base_->audio_device_->PlayoutDevices();
   for (uint16_t i = 0; i < nb_audio_devices; i++) {
     base_->audio_device_->PlayoutDeviceName(i, strNameUTF8, strGuidUTF8);
     std::string device_id =
         SanitizeDeviceIdFromAudioBuffers(strNameUTF8, strGuidUTF8);
-    EncodableMap audio;
-    audio[EncodableValue("label")] = EncodableValue(SanitizeLabel(strNameUTF8));
-    audio[EncodableValue("deviceId")] = EncodableValue(device_id);
-    audio[EncodableValue("facing")] = "";
-    audio[EncodableValue("kind")] = "audiooutput";
-    sources.push_back(EncodableValue(audio));
+    AddAudioSource(SanitizeLabel(strNameUTF8), device_id, "audiooutput",
+                   &sources);
   }
 
   int nb_video_devices = base_->video_device_->NumberOfDevices();
@@ -482,13 +557,16 @@ void FlutterMediaStream::SelectAudioOutput(
     std::unique_ptr<MethodResultProxy> result) {
   char deviceName[256];
   char deviceGuid[256];
+  const std::string resolved_id =
+      ResolveAudioDeviceId(base_->audio_device_.get(),
+                           &RTCAudioDevice::PlayoutDeviceName, device_id);
   int playout_devices = base_->audio_device_->PlayoutDevices();
   bool found = false;
   for (uint16_t i = 0; i < playout_devices; i++) {
     base_->audio_device_->PlayoutDeviceName(i, deviceName, deviceGuid);
     std::string cur_device_id =
         SanitizeDeviceIdFromAudioBuffers(deviceName, deviceGuid);
-    if (device_id != "" && device_id == cur_device_id) {
+    if (resolved_id != "" && resolved_id == cur_device_id) {
       base_->audio_device_->SetPlayoutDevice(i);
       found = true;
       break;
@@ -507,13 +585,16 @@ void FlutterMediaStream::SelectAudioInput(
     std::unique_ptr<MethodResultProxy> result) {
   char deviceName[256];
   char deviceGuid[256];
+  const std::string resolved_id =
+      ResolveAudioDeviceId(base_->audio_device_.get(),
+                           &RTCAudioDevice::RecordingDeviceName, device_id);
   int playout_devices = base_->audio_device_->RecordingDevices();
   bool found = false;
   for (uint16_t i = 0; i < playout_devices; i++) {
     base_->audio_device_->RecordingDeviceName(i, deviceName, deviceGuid);
     std::string cur_device_id =
         SanitizeDeviceIdFromAudioBuffers(deviceName, deviceGuid);
-    if (device_id != "" && device_id == cur_device_id) {
+    if (resolved_id != "" && resolved_id == cur_device_id) {
       base_->audio_device_->SetRecordingDevice(i);
       found = true;
       break;
