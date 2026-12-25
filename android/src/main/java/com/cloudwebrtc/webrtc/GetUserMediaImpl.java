@@ -577,7 +577,22 @@ public class GetUserMediaImpl {
         info.isScreenCapture = true;
         info.capturer = videoCapturer;
 
-        videoCapturer.startCapture(info.width, info.height, info.fps);
+        try {
+            videoCapturer.startCapture(info.width, info.height, info.fps);
+        } catch (SecurityException e) {
+            ((OrientationAwareScreenCapturer) videoCapturer).stopCapture();
+            videoCapturer.dispose();
+            surfaceTextureHelper.dispose();
+            videoSource.dispose();
+            mediaStream.dispose();
+            resultError(
+                    "getDisplayMedia",
+                    e.getMessage()
+                            + " (Hint: screen capture needs a running mediaProjection foreground service. On Android 14+,"
+                            + " call Helper.requestCapturePermission(), start the service, then call getDisplayMedia().)",
+                    result);
+            return;
+        }
         Log.d(TAG, "OrientationAwareScreenCapturer.startCapture: " + info.width + "x" + info.height + "@" + info.fps);
 
         String trackId = stateProvider.getNextTrackUUID();
