@@ -1,6 +1,8 @@
 #import <Flutter/Flutter.h>
 #import <UIKit/UIKit.h>
 #import <XCTest/XCTest.h>
+#import <objc/message.h>
+#import <objc/runtime.h>
 
 @interface RunnerTests : XCTestCase
 
@@ -176,6 +178,158 @@ static NSString* const kHost = @"candidate:1 1 udp 2130706431 127.0.0.1 50000 ty
                                         to:@"missing"];
   XCTAssertEqualObjects(error.code, @"addCandidateFailed");
   XCTAssertTrue([error.message containsString:@"peerConnection not found"]);
+}
+
+@end
+
+@interface PeerConnectionThreadingTests : XCTestCase
+
+@end
+
+@implementation PeerConnectionThreadingTests {
+  NSObject<FlutterPlugin>* _plugin;
+  NSString* _connectionId;
+  NSObject* _connection;
+  NSMutableDictionary* _channels;
+  NSObject* _channel;
+}
+
+- (NSObject<FlutterPlugin>*)registeredPlugin {
+  UIWindowScene* scene = (UIWindowScene*)UIApplication.sharedApplication.connectedScenes.anyObject;
+  UIViewController* controller = scene.windows.firstObject.rootViewController;
+  if (![controller isKindOfClass:[FlutterViewController class]]) {
+    return nil;
+  }
+  return (NSObject<FlutterPlugin>*)[(FlutterViewController*)controller
+      valuePublishedByPlugin:@"FlutterWebRTCPlugin"];
+}
+
+- (id)invoke:(NSString*)method arguments:(NSDictionary*)arguments {
+  __block id reply = nil;
+  [_plugin handleMethodCall:[FlutterMethodCall methodCallWithMethodName:method arguments:arguments]
+                     result:^(id value) {
+                       reply = value;
+                     }];
+  return reply;
+}
+
+- (void)setEventSink:(FlutterEventSink)sink {
+  [_connection setValue:sink forKey:@"eventSink"];
+}
+
+// Runs the delegate callback off the main thread while the main thread waits,
+// so that nothing queued on the main thread can run in between.
+- (void)openChannelWhileMainIsBlocked {
+  dispatch_semaphore_t returned = dispatch_semaphore_create(0);
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    void (*didOpen)(id, SEL, id, id) = (void (*)(id, SEL, id, id))objc_msgSend;
+    didOpen(self->_plugin, NSSelectorFromString(@"peerConnection:didOpenDataChannel:"),
+            self->_connection, self->_channel);
+    dispatch_semaphore_signal(returned);
+  });
+  dispatch_time_t deadline = dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC);
+  XCTAssertEqual(dispatch_semaphore_wait(returned, deadline), 0);
+}
+
+- (void)drainMainQueue {
+  // The plugin posts an event from a block that is itself on the main queue.
+  for (int i = 0; i < 2; i++) {
+    XCTestExpectation* drained = [self expectationWithDescription:@"main queue drained"];
+    dispatch_async(dispatch_get_main_queue(), ^{
+      [drained fulfill];
+    });
+    [self waitForExpectations:@[ drained ] timeout:5];
+  }
+}
+
+- (void)setUp {
+  self.continueAfterFailure = NO;
+  NSPredicate* registered = [NSPredicate predicateWithBlock:^BOOL(id test, NSDictionary* bindings) {
+    return [test registeredPlugin] != nil;
+  }];
+  [self waitForExpectations:@[ [[XCTNSPredicateExpectation alloc] initWithPredicate:registered
+                                                                             object:self] ]
+                    timeout:60];
+  _plugin = [self registeredPlugin];
+  [self invoke:@"initialize" arguments:@{@"options" : @{}}];
+  _connectionId = [self invoke:@"createPeerConnection"
+                     arguments:@{
+                       @"configuration" : @{@"iceServers" : @[]},
+                       @"constraints" : @{}
+                     }][@"peerConnectionId"];
+  _connection = [_plugin valueForKey:@"peerConnections"][_connectionId];
+  _channels = [_connection valueForKey:@"dataChannels"];
+  // A negotiated channel has an id without a remote side.
+  NSString* channelId = [self invoke:@"createDataChannel"
+                           arguments:@{
+                             @"peerConnectionId" : _connectionId,
+                             @"label" : @"t",
+                             @"dataChannelDict" : @{@"negotiated" : @YES, @"id" : @5}
+                           }][@"flutterId"];
+  _channel = _channels[channelId];
+  XCTAssertNotNil(_channel);
+  [_channels removeAllObjects];
+}
+
+- (void)tearDown {
+  [self invoke:@"peerConnectionDispose" arguments:@{@"peerConnectionId" : _connectionId}];
+}
+
+- (void)testRegistersAnOpenedDataChannelOnTheMainThread {
+  NSMutableArray* registeredAtEvent = [NSMutableArray array];
+  [self setEventSink:^(NSDictionary* event) {
+    if ([event[@"event"] isEqual:@"didOpenDataChannel"]) {
+      [registeredAtEvent addObject:@(self->_channels[event[@"flutterId"]] == self->_channel)];
+    }
+  }];
+  [self openChannelWhileMainIsBlocked];
+  XCTAssertEqual(_channels.count, 0u);
+  [self drainMainQueue];
+  XCTAssertEqual(_channels.count, 1u);
+  XCTAssertEqualObjects(registeredAtEvent, @[ @YES ]);
+}
+
+- (void)verifyChannelIsDroppedAfter:(NSString*)method {
+  __block int events = 0;
+  [self setEventSink:^(NSDictionary* event) {
+    if ([event[@"event"] isEqual:@"didOpenDataChannel"]) {
+      events++;
+    }
+  }];
+  [self openChannelWhileMainIsBlocked];
+  [self invoke:method arguments:@{@"peerConnectionId" : _connectionId}];
+  [self drainMainQueue];
+  XCTAssertEqual(events, 0);
+  XCTAssertEqual(_channels.count, 0u);
+  XCTAssertNil([_channel valueForKey:@"delegate"]);
+}
+
+- (void)testDropsADataChannelOpenedJustBeforeClose {
+  [self verifyChannelIsDroppedAfter:@"peerConnectionClose"];
+}
+
+- (void)testDropsADataChannelOpenedJustBeforeDispose {
+  [self verifyChannelIsDroppedAfter:@"peerConnectionDispose"];
+}
+
+- (void)testAnEventSinkInUseOutlivesCancel {
+  __weak NSObject* captured;
+  @autoreleasepool {
+    @autoreleasepool {
+      NSObject* object = [NSObject new];
+      captured = object;
+      [self setEventSink:^(id event) {
+        [object hash];
+      }];
+    }
+    // Reads the association directly: the accessor retains once more in a debug
+    // build, which hides whether the read itself keeps the sink alive.
+    void* (*read)(id, const void*) = (void* (*)(id, const void*))objc_getAssociatedObject;
+    read(_connection, NSSelectorFromString(@"eventSink"));
+    [self setEventSink:nil];
+    XCTAssertNotNil(captured);
+  }
+  XCTAssertNil(captured);
 }
 
 @end
