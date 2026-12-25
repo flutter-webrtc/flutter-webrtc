@@ -406,7 +406,7 @@
     didChangeSignalingState:(RTCSignalingState)newState {
   FlutterEventSink eventSink = peerConnection.eventSink;
   if (eventSink) {
-    postEvent(eventSink, @{@"event" : @"signalingState", @"state" : [self stringForSignalingState:newState]});
+    FlutterWebRTCPostEvent(eventSink, @{@"event" : @"signalingState", @"state" : [self stringForSignalingState:newState]});
   }
 }
 
@@ -419,7 +419,7 @@
 
   FlutterEventSink eventSink = peerConnection.eventSink;
   if (eventSink) {
-    postEvent(eventSink, @{
+    FlutterWebRTCPostEvent(eventSink, @{
       @"event" : @"onAddTrack",
       @"streamId" : streamId,
       @"trackId" : track.trackId,
@@ -442,7 +442,7 @@
   NSString* streamId = stream.streamId;
   FlutterEventSink eventSink = peerConnection.eventSink;
   if (eventSink) {
-    postEvent(eventSink, @{
+    FlutterWebRTCPostEvent(eventSink, @{
       @"event" : @"onRemoveTrack",
       @"streamId" : streamId,
       @"trackId" : track.trackId,
@@ -497,7 +497,7 @@
 
   FlutterEventSink eventSink = peerConnection.eventSink;
   if (eventSink) {
-    postEvent(eventSink, @{
+    FlutterWebRTCPostEvent(eventSink, @{
       @"event" : @"onAddStream",
       @"streamId" : streamId,
       @"audioTracks" : audioTracks,
@@ -524,7 +524,7 @@
 
   FlutterEventSink eventSink = peerConnection.eventSink;
   if (eventSink) {
-    postEvent(eventSink, @{
+    FlutterWebRTCPostEvent(eventSink, @{
       @"event" : @"onRemoveStream",
       @"streamId" : streamId,
     });
@@ -534,7 +534,7 @@
 - (void)peerConnectionShouldNegotiate:(RTCPeerConnection*)peerConnection {
   FlutterEventSink eventSink = peerConnection.eventSink;
   if (eventSink) {
-    postEvent(eventSink, @{
+    FlutterWebRTCPostEvent(eventSink, @{
       @"event" : @"onRenegotiationNeeded",
     });
   }
@@ -544,7 +544,7 @@
     didChangeIceConnectionState:(RTCIceConnectionState)newState {
   FlutterEventSink eventSink = peerConnection.eventSink;
   if (eventSink) {
-    postEvent(eventSink, @{
+    FlutterWebRTCPostEvent(eventSink, @{
       @"event" : @"iceConnectionState",
       @"state" : [self stringForICEConnectionState:newState]
     });
@@ -555,7 +555,7 @@
     didChangeIceGatheringState:(RTCIceGatheringState)newState {
   FlutterEventSink eventSink = peerConnection.eventSink;
   if (eventSink) {
-    postEvent(eventSink, @{@"event" : @"iceGatheringState", @"state" : [self stringForICEGatheringState:newState]});
+    FlutterWebRTCPostEvent(eventSink, @{@"event" : @"iceGatheringState", @"state" : [self stringForICEGatheringState:newState]});
   }
 }
 
@@ -563,7 +563,7 @@
     didGenerateIceCandidate:(RTCIceCandidate*)candidate {
   FlutterEventSink eventSink = peerConnection.eventSink;
   if (eventSink) {
-    postEvent(eventSink, @{
+    FlutterWebRTCPostEvent(eventSink, @{
       @"event" : @"onCandidate",
       @"candidate" : @{
         @"candidate" : candidate.sdp,
@@ -601,7 +601,7 @@
     [eventChannel setStreamHandler:dataChannel];
     FlutterEventSink eventSink = peerConnection.eventSink;
     if (eventSink) {
-      postEvent(eventSink, @{
+      FlutterWebRTCPostEvent(eventSink, @{
         @"event" : @"didOpenDataChannel",
         @"id" : dataChannelId,
         @"label" : dataChannel.label,
@@ -616,7 +616,7 @@
     didChangeConnectionState:(RTCPeerConnectionState)newState {
   FlutterEventSink eventSink = peerConnection.eventSink;
   if (eventSink) {
-    postEvent(eventSink, @{
+    FlutterWebRTCPostEvent(eventSink, @{
       @"event" : @"peerConnectionState",
       @"state" : [self stringForPeerConnectionState:newState]
     });
@@ -663,7 +663,7 @@
     if ([rtpReceiver.track.kind isEqualToString:@"audio"]) {
       [self ensureAudioSession];
     }
-    postEvent(eventSink, event);
+    FlutterWebRTCPostEvent(eventSink, event);
   }
 }
 
@@ -680,7 +680,7 @@
                changeReason:(NSString*)reason {
   FlutterEventSink eventSink = peerConnection.eventSink;
   if (eventSink) {
-    postEvent(eventSink, @{
+    FlutterWebRTCPostEvent(eventSink, @{
       @"event" : @"onSelectedCandidatePairChanged",
       @"local" : @{
         @"candidate" : local.sdp,
