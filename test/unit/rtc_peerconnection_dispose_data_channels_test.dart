@@ -87,6 +87,36 @@ void main() {
     });
   });
 
+  for (final messages in [true, false]) {
+    final name = messages ? 'messageStream' : 'stateChangeStream';
+    test('paused $name does not block peer disposal', () async {
+      final pc = RTCPeerConnectionNative(peerConnectionId, {});
+      final dc = await pc.createDataChannel('data', RTCDataChannelInit());
+      final stream = messages ? dc.messageStream : dc.stateChangeStream;
+      final sub = stream.listen((_) {})..pause();
+      final done = sub.asFuture<void>();
+      try {
+        final closing = dc.close();
+        await Future.wait([closing, pc.dispose()])
+            .timeout(const Duration(seconds: 2));
+        expect(sub.isPaused, isTrue);
+        const close = 'dataChannelClose:$createdChannelId';
+        expect(calls.where((call) => call == close), hasLength(1));
+        expect(
+            calls,
+            containsAllInOrder([
+              'dcEvent:$createdChannelId:cancel',
+              close,
+              'peerConnectionDispose',
+            ]));
+        sub.resume();
+        await done.timeout(const Duration(seconds: 2));
+      } finally {
+        await sub.cancel();
+      }
+    });
+  }
+
   test('dispose closes a created data channel before the peer connection',
       () async {
     final pc = RTCPeerConnectionNative(peerConnectionId, {});

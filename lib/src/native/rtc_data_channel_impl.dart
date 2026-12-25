@@ -166,8 +166,9 @@ class RTCDataChannelNative extends RTCDataChannel {
       _stateChangeController.add(_state!);
     }
     await _eventSubscription?.cancel();
-    await _stateChangeController.close();
-    await _messageController.close();
+    // A paused listener must not delay native teardown.
+    unawaited(_stateChangeController.close());
+    unawaited(_messageController.close());
     await WebRTC.invokeMethod('dataChannelClose', <String, dynamic>{
       'peerConnectionId': _peerConnectionId,
       'dataChannelId': _flutterId
