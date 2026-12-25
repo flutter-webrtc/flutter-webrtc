@@ -31,6 +31,7 @@ import android.util.SparseArray;
 import android.view.Display;
 import android.view.WindowManager;
 
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.RequiresApi;
 import androidx.annotation.VisibleForTesting;
@@ -108,6 +109,40 @@ public class GetUserMediaImpl {
     static final String TAG = FlutterWebRTCPlugin.TAG;
 
     private final Map<String, VideoCapturerInfoEx> mVideoCapturers = new HashMap<>();
+
+    /** Lets a lost camera find its tracks and start again ({@link CameraRecovery}). */
+    private final CameraRecovery.Host recoveryHost = new CameraRecovery.Host() {
+        @NonNull
+        @Override
+        public List<String> trackIdsOf(CameraEventsHandler handler) {
+            List<String> ids = new ArrayList<>();
+            String primary = primaryTrackOf(handler);
+            if (primary == null) return ids;
+            ids.add(primary);
+            for (Map.Entry<String, VideoCapturerInfoEx> entry : mVideoCapturers.entrySet()) {
+                if (primary.equals(entry.getValue().primaryTrackId)) ids.add(entry.getKey());
+            }
+            return ids;
+        }
+
+        @Override
+        public boolean restart(CameraEventsHandler handler) {
+            String primary = primaryTrackOf(handler);
+            VideoCapturerInfoEx info = primary == null ? null : mVideoCapturers.get(primary);
+            if (info == null || info.capturer == null) return false;
+            info.capturer.startCapture(info.width, info.height, info.fps);
+            return true;
+        }
+    };
+
+    private String primaryTrackOf(CameraEventsHandler handler) {
+        for (Map.Entry<String, VideoCapturerInfoEx> entry : mVideoCapturers.entrySet()) {
+            VideoCapturerInfoEx info = entry.getValue();
+            if (info.primaryTrackId == null && info.cameraEventsHandler == handler) return entry.getKey();
+        }
+        return null;
+    }
+
     private final Map<String, SurfaceTextureHelper> mSurfaceTextureHelpers = new HashMap<>();
     private final StateProvider stateProvider;
     private final Context applicationContext;
@@ -873,7 +908,7 @@ public class GetUserMediaImpl {
         videoCapturer.startCapture(targetWidth, targetHeight, targetFps);
 
         cameraEventsHandler.waitForCameraOpen();
-
+        info.recovery = new CameraRecovery(applicationContext, cameraEventsHandler, recoveryHost);
 
         String trackId = stateProvider.getNextTrackUUID();
         mVideoCapturers.put(trackId, info);
@@ -989,6 +1024,7 @@ public class GetUserMediaImpl {
             promoted.primaryTrackId = null;
             promoted.capturer = info.capturer;
             promoted.cameraEventsHandler = info.cameraEventsHandler;
+            promoted.recovery = info.recovery;
 
             SurfaceTextureHelper helper = mSurfaceTextureHelpers.remove(id);
             if (helper != null) mSurfaceTextureHelpers.put(newPrimaryId, helper);
@@ -1005,6 +1041,7 @@ public class GetUserMediaImpl {
                     + " to primary capturer (was " + id + ")");
         } else {
             // No shared tracks - stop and dispose the capturer normally.
+            if (info.recovery != null) info.recovery.close();
             try {
                 info.capturer.stopCapture();
                 if (info.cameraEventsHandler != null) {
@@ -1170,6 +1207,8 @@ public class GetUserMediaImpl {
 
     public static class VideoCapturerInfoEx extends VideoCapturerInfo  {
         public CameraEventsHandler cameraEventsHandler;
+        /** Gets the camera back when another app took it (null for screen captures and shared tracks). */
+        CameraRecovery recovery;
         /** The VideoSource used to create the VideoTrack for this capturer. */
         public VideoSource videoSource;
         /**
