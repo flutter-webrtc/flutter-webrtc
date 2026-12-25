@@ -615,6 +615,14 @@ static BOOL FlutterWebRTCRejectClosedPeerConnection(RTCPeerConnection* peerConne
                             constraints:[self parseMediaConstraints:constraints]
                                delegate:self];
 
+    if (peerConnection == nil) {
+      result([FlutterError
+          errorWithCode:[NSString stringWithFormat:@"%@Failed", call.method]
+                message:@"Error: failed to create the peer connection, check the iceServers configuration!"
+                details:nil]);
+      return;
+    }
+
     peerConnection.remoteStreams = [NSMutableDictionary new];
     peerConnection.remoteTracks = [NSMutableDictionary new];
     peerConnection.dataChannels = [NSMutableDictionary new];

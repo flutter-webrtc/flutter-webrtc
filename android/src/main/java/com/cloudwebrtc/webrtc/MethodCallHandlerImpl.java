@@ -544,6 +544,10 @@ public class MethodCallHandlerImpl implements MethodCallHandler, StateProvider {
         Map<String, Object> configuration = call.argument("configuration");
         String peerConnectionId = peerConnectionInit(new ConstraintsMap(configuration),
                 new ConstraintsMap((constraints)));
+        if (peerConnectionId == null) {
+          resultError("createPeerConnection", "Failed to create the peer connection, check the iceServers configuration", result);
+          break;
+        }
         ConstraintsMap res = new ConstraintsMap();
         res.putString("peerConnectionId", peerConnectionId);
         result.success(res.toMap());
@@ -1637,6 +1641,7 @@ public class MethodCallHandlerImpl implements MethodCallHandler, StateProvider {
     return conf;
   }
 
+  @Nullable
   public String peerConnectionInit(ConstraintsMap configuration, ConstraintsMap constraints) {
     String peerConnectionId = getNextStreamUUID();
     RTCConfiguration conf = parseRTCConfiguration(configuration);
@@ -1646,6 +1651,9 @@ public class MethodCallHandlerImpl implements MethodCallHandler, StateProvider {
             conf,
             parseMediaConstraints(constraints),
             new SafePeerConnectionObserver(observer));
+    if (peerConnection == null) {
+      return null;
+    }
     observer.setPeerConnection(peerConnection);
     mPeerConnectionObservers.put(peerConnectionId, observer);
     return peerConnectionId;

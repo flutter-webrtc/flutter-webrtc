@@ -90,7 +90,6 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
     this.id = id;
 
     eventChannel = new EventChannel(messenger, "FlutterWebRTC/peerConnectionEvent" + id);
-    eventChannel.setStreamHandler(this);
   }
 
   static private void resultError(String method, String error, Result result) {
@@ -115,6 +114,7 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
 
   void setPeerConnection(PeerConnection peerConnection) {
     this.peerConnection = peerConnection;
+    eventChannel.setStreamHandler(this);
   }
 
   void restartIce() {
