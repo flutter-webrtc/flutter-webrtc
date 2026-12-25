@@ -19,7 +19,55 @@ FlutterWebRTC::FlutterWebRTC(FlutterWebRTCPlugin* plugin)
       FlutterFrameCryptor::FlutterFrameCryptor(this),
       FlutterDataPacketCryptor::FlutterDataPacketCryptor(this) {}
 
-FlutterWebRTC::~FlutterWebRTC() {}
+FlutterWebRTC::~FlutterWebRTC() {
+  // On engine shutdown the plugin is destroyed on the platform thread while
+  // the raster thread and the libwebrtc threads still run. Detach everything
+  // they call back into before ~FlutterWebRTCBase frees it.
+  DisposeAllRenderers();
+
+  // OnDataChannel() runs on the signaling thread and checks shutting_down_
+  // under the same lock, so the map taken here holds every observer that is
+  // or will be registered. Unregister them outside the lock and keep them
+  // alive until the end of this destructor.
+  std::map<std::string, std::shared_ptr<FlutterRTCDataChannelObserver>>
+      data_channel_observers;
+  {
+    std::lock_guard<std::mutex> guard(mutex_);
+    shutting_down_ = true;
+    data_channel_observers.swap(data_channel_observers_);
+  }
+  for (auto& entry : data_channel_observers) {
+    scoped_refptr<RTCDataChannel> data_channel = entry.second->data_channel();
+    if (data_channel) {
+      data_channel->UnregisterObserver();
+    }
+  }
+
+  // Close() releases the native connection. Its proxy is destroyed on the
+  // signaling thread through a blocking call, so connection and data channel
+  // callbacks that are still running there return before Close() does.
+  for (auto& entry : peerconnection_observers_) {
+    scoped_refptr<RTCPeerConnection> pc = entry.second->peerconnection();
+    if (pc) {
+      pc->Close();
+      pc->DeRegisterRTCPeerConnectionObserver();
+    }
+  }
+  for (auto& entry : peerconnections_) {
+    entry.second->Close();
+  }
+  for (auto& entry : video_capturers_) {
+    if (entry.second) {
+      entry.second->StopCapture();
+    }
+  }
+  video_capturers_.clear();
+  video_sources_.clear();
+  local_tracks_.clear();
+  local_streams_.clear();
+  peerconnection_observers_.clear();
+  peerconnections_.clear();
+}
 
 void FlutterWebRTC::HandleMethodCall(
     const MethodCallProxy& method_call,
