@@ -97,9 +97,9 @@ NSArray<RTC_OBJC_TYPE(RTCVideoCodecInfo) *>* motifyH264ProfileLevelId(
 }
 @end
 
-void postEvent(FlutterEventSink _Nullable sink, id _Nullable event) {
+void FlutterWebRTCPostEvent(FlutterEventSink _Nullable sink, id _Nullable event) {
     if (sink == nil) {
-        NSLog(@"postEvent: sink is nil, skipping event dispatch");
+        NSLog(@"FlutterWebRTCPostEvent: sink is nil, skipping event dispatch");
         return;
     }
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -410,7 +410,7 @@ static BOOL FlutterWebRTCRejectClosedPeerConnection(RTCPeerConnection* peerConne
        routeChangeReason == AVAudioSessionRouteChangeReasonOldDeviceUnavailable ||
        routeChangeReason == AVAudioSessionRouteChangeReasonCategoryChange ||
        routeChangeReason == AVAudioSessionRouteChangeReasonOverride)) {
-    postEvent(self.eventSink, @{@"event" : @"onDeviceChange"});
+    FlutterWebRTCPostEvent(self.eventSink, @{@"event" : @"onDeviceChange"});
   }
 #endif
 }
@@ -422,7 +422,7 @@ static BOOL FlutterWebRTCRejectClosedPeerConnection(RTCPeerConnection* peerConne
     // retain cycle that keeps the plugin alive after its engine is gone.
     __weak FlutterWebRTCPlugin* weakSelf = self;
     [loggerCallback start:^(NSString *logMessage) {
-      postEvent(weakSelf.eventSink, @{
+      FlutterWebRTCPostEvent(weakSelf.eventSink, @{
         @"event" : @"onLogData",
         @"data" : logMessage
       });
@@ -1386,7 +1386,7 @@ static BOOL FlutterWebRTCRejectClosedPeerConnection(RTCPeerConnection* peerConne
     _speakerOnButPreferBluetooth = NO;
     if (self.audioSessionManagementEnabled) {
       [AudioUtils setSpeakerphoneOn:_speakerOn];
-      postEvent(self.eventSink, @{@"event" : @"onDeviceChange"});
+      FlutterWebRTCPostEvent(self.eventSink, @{@"event" : @"onDeviceChange"});
     }
     result(nil);
   }
@@ -3122,7 +3122,7 @@ static NSString* FlutterWebRTCTransceiverId(RTCRtpTransceiver* transceiver) {
 - (void)audioDeviceModuleDidUpdateDevices:(RTCAudioDeviceModule *)audioDeviceModule {
     NSLog(@"audioDeviceModule did update devices");
     if (self.eventSink) {
-      postEvent( self.eventSink, @{@"event" : @"onDeviceChange"});
+      FlutterWebRTCPostEvent( self.eventSink, @{@"event" : @"onDeviceChange"});
     }
 }
 

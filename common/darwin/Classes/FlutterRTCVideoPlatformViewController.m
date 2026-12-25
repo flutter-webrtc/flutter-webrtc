@@ -70,7 +70,7 @@
   if (_renderSize.width != frame.width || _renderSize.height != frame.height ||
       !_isFirstFrameRendered) {
     if (self.eventSink) {
-      postEvent(self.eventSink, @{
+      FlutterWebRTCPostEvent(self.eventSink, @{
         @"event" : @"didPlatformViewChangeVideoSize",
         @"id" : @(self.viewId),
         @"width" : @(frame.width),
@@ -82,7 +82,7 @@
 
   if (frame.rotation != _rotation || !_isFirstFrameRendered) {
     if (self.eventSink) {
-      postEvent(self.eventSink, @{
+      FlutterWebRTCPostEvent(self.eventSink, @{
         @"event" : @"didPlatformViewChangeRotation",
         @"id" : @(self.viewId),
         @"rotation" : @(frame.rotation),
@@ -93,7 +93,7 @@
 
   if (!_isFirstFrameRendered) {
     if (self.eventSink) {
-      postEvent(self.eventSink, @{@"event" : @"didFirstFrameRendered"});
+      FlutterWebRTCPostEvent(self.eventSink, @{@"event" : @"didFirstFrameRendered"});
     }
     _isFirstFrameRendered = true;
   }
