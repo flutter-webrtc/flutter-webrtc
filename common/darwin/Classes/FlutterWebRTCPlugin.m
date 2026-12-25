@@ -680,7 +680,9 @@ static BOOL FlutterWebRTCRejectClosedPeerConnection(RTCPeerConnection* peerConne
     NSString* peerConnectionId = argsMap[@"peerConnectionId"];
     RTCPeerConnection* peerConnection = self.peerConnections[peerConnectionId];
     if (peerConnection) {
-      [self peerConnectionCreateOffer:constraints peerConnection:peerConnection result:result];
+      [peerConnection flutterRunOperation:^(FlutterResult onMain) {
+        [self peerConnectionCreateOffer:constraints peerConnection:peerConnection result:onMain];
+      } result:result];
     } else {
       result([FlutterError
           errorWithCode:[NSString stringWithFormat:@"%@Failed", call.method]
@@ -693,7 +695,9 @@ static BOOL FlutterWebRTCRejectClosedPeerConnection(RTCPeerConnection* peerConne
     NSString* peerConnectionId = argsMap[@"peerConnectionId"];
     RTCPeerConnection* peerConnection = self.peerConnections[peerConnectionId];
     if (peerConnection) {
-      [self peerConnectionCreateAnswer:constraints peerConnection:peerConnection result:result];
+      [peerConnection flutterRunOperation:^(FlutterResult onMain) {
+        [self peerConnectionCreateAnswer:constraints peerConnection:peerConnection result:onMain];
+      } result:result];
     } else {
       result([FlutterError
           errorWithCode:[NSString stringWithFormat:@"%@Failed", call.method]
@@ -768,9 +772,11 @@ static BOOL FlutterWebRTCRejectClosedPeerConnection(RTCPeerConnection* peerConne
     RTCSessionDescription* description = [[RTCSessionDescription alloc] initWithType:sdpType
                                                                                  sdp:sdp];
     if (peerConnection) {
-      [self peerConnectionSetLocalDescription:description
-                               peerConnection:peerConnection
-                                       result:result];
+      [peerConnection flutterRunOperation:^(FlutterResult onMain) {
+        [self peerConnectionSetLocalDescription:description
+                                 peerConnection:peerConnection
+                                         result:onMain];
+      } result:result];
     } else {
       result([FlutterError
           errorWithCode:[NSString stringWithFormat:@"%@Failed", call.method]
@@ -788,9 +794,11 @@ static BOOL FlutterWebRTCRejectClosedPeerConnection(RTCPeerConnection* peerConne
                                                                                  sdp:sdp];
 
     if (peerConnection) {
-      [self peerConnectionSetRemoteDescription:description
-                                peerConnection:peerConnection
-                                        result:result];
+      [peerConnection flutterRunOperation:^(FlutterResult onMain) {
+        [self peerConnectionSetRemoteDescription:description
+                                  peerConnection:peerConnection
+                                          result:onMain];
+      } result:result];
     } else {
       result([FlutterError
           errorWithCode:[NSString stringWithFormat:@"%@Failed", call.method]
@@ -849,7 +857,9 @@ static BOOL FlutterWebRTCRejectClosedPeerConnection(RTCPeerConnection* peerConne
     RTCPeerConnection* peerConnection = self.peerConnections[peerConnectionId];
 
     if (peerConnection) {
-      [self peerConnectionAddICECandidate:candidate peerConnection:peerConnection result:result];
+      [peerConnection flutterRunOperation:^(FlutterResult onMain) {
+        [self peerConnectionAddICECandidate:candidate peerConnection:peerConnection result:onMain];
+      } result:result];
     } else {
       result([FlutterError
           errorWithCode:[NSString stringWithFormat:@"%@Failed", call.method]
@@ -1059,8 +1069,8 @@ static BOOL FlutterWebRTCRejectClosedPeerConnection(RTCPeerConnection* peerConne
 
     RTCPeerConnection* peerConnection = self.peerConnections[peerConnectionId];
     if (peerConnection) {
-      // Closing twice is harmless, the native peer connection ignores the second call.
-      [peerConnection close];
+      // The plugin's own bookkeeping stays on the platform thread; only the
+      // native close moves off it (below).
       peerConnection.closedByPlugin = YES;
 
       // Clean up peerConnection's streams and tracks
@@ -1088,6 +1098,24 @@ static BOOL FlutterWebRTCRejectClosedPeerConnection(RTCPeerConnection* peerConne
         peerConnection.eventChannel = nil;
         [self.peerConnections removeObjectForKey:peerConnectionId];
       }
+
+      // -[RTCPeerConnection close] blocks its caller until the signaling and
+      // network threads have torn the connection down, which takes from a few
+      // hundred milliseconds to over a second. Since Flutter 3.29 the platform
+      // and UI threads are one thread on iOS, so on the platform thread that
+      // wait froze the app: no frames, timers or touches while a call ended.
+      // The close runs on the connection's own queue instead, after the
+      // operations queued before it (closing twice is harmless, the second
+      // call is ignored), and Dart gets its result once the connection is
+      // closed. The audio session is released after that, as before.
+      [peerConnection flutterRunOperation:^(FlutterResult onMain) {
+        [peerConnection close];
+        onMain(nil);
+      } result:^(id value) {
+        [self deactiveRtcAudioSession];
+        result(value);
+      }];
+      return;
     }
     [self deactiveRtcAudioSession];
     result(nil);
@@ -1393,13 +1421,17 @@ static BOOL FlutterWebRTCRejectClosedPeerConnection(RTCPeerConnection* peerConne
     NSString* peerConnectionId = argsMap[@"peerConnectionId"];
     RTCPeerConnection* peerConnection = self.peerConnections[peerConnectionId];
     if (peerConnection) {
-      RTCSessionDescription* sdp = peerConnection.localDescription;
-      if (nil == sdp) {
-        result(nil);
-      } else {
-        NSString* type = [RTCSessionDescription stringForType:sdp.type];
-        result(@{@"sdp" : sdp.sdp, @"type" : type});
-      }
+      // Reading the description blocks on the signaling thread too, and must
+      // see the effect of the set...Description calls queued before it.
+      [peerConnection flutterRunOperation:^(FlutterResult onMain) {
+        RTCSessionDescription* sdp = peerConnection.localDescription;
+        if (nil == sdp) {
+          onMain(nil);
+        } else {
+          NSString* type = [RTCSessionDescription stringForType:sdp.type];
+          onMain(@{@"sdp" : sdp.sdp, @"type" : type});
+        }
+      } result:result];
     } else {
       result([FlutterError
           errorWithCode:[NSString stringWithFormat:@"%@Failed", call.method]
@@ -1411,13 +1443,17 @@ static BOOL FlutterWebRTCRejectClosedPeerConnection(RTCPeerConnection* peerConne
     NSString* peerConnectionId = argsMap[@"peerConnectionId"];
     RTCPeerConnection* peerConnection = self.peerConnections[peerConnectionId];
     if (peerConnection) {
-      RTCSessionDescription* sdp = peerConnection.remoteDescription;
-      if (nil == sdp) {
-        result(nil);
-      } else {
-        NSString* type = [RTCSessionDescription stringForType:sdp.type];
-        result(@{@"sdp" : sdp.sdp, @"type" : type});
-      }
+      // Reading the description blocks on the signaling thread too, and must
+      // see the effect of the set...Description calls queued before it.
+      [peerConnection flutterRunOperation:^(FlutterResult onMain) {
+        RTCSessionDescription* sdp = peerConnection.remoteDescription;
+        if (nil == sdp) {
+          onMain(nil);
+        } else {
+          NSString* type = [RTCSessionDescription stringForType:sdp.type];
+          onMain(@{@"sdp" : sdp.sdp, @"type" : type});
+        }
+      } result:result];
     } else {
       result([FlutterError
           errorWithCode:[NSString stringWithFormat:@"%@Failed", call.method]

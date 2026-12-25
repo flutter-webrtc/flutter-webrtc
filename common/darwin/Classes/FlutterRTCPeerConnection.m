@@ -28,6 +28,29 @@
                            OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
+- (dispatch_queue_t)flutterOperationQueue {
+  dispatch_queue_t queue = objc_getAssociatedObject(self, _cmd);
+  if (queue == nil) {
+    queue = dispatch_queue_create("com.cloudwebrtc.flutterwebrtc.peerConnection",
+                                  DISPATCH_QUEUE_SERIAL);
+    objc_setAssociatedObject(self, @selector(flutterOperationQueue), queue,
+                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+  }
+  return queue;
+}
+
+- (void)flutterRunOperation:(void (^)(FlutterResult onMain))operation
+                     result:(FlutterResult)result {
+  FlutterResult onMain = ^(id value) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+      result(value);
+    });
+  };
+  dispatch_async(self.flutterOperationQueue, ^{
+    operation(onMain);
+  });
+}
+
 - (FlutterEventChannel*)eventChannel {
   return objc_getAssociatedObject(self, _cmd);
 }
