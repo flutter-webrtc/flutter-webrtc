@@ -135,21 +135,25 @@ class Helper {
   /// Note: The usual practice in flutter web is to use deviceId as the
   /// `getUserMedia` parameter to get a new audio track and replace it with the
   ///  audio track in the original rtpsender.
+  /// On the web this throws an [UnsupportedError].
   static Future<void> selectAudioInput(String deviceId) =>
       NativeAudioManagement.selectAudioInput(deviceId);
 
   /// Enable or disable speakerphone
   /// for iOS/Android only
+  /// On the web this is a no-op that completes normally.
   static Future<void> setSpeakerphoneOn(bool enable) =>
       NativeAudioManagement.setSpeakerphoneOn(enable);
 
   /// Ensure audio session
   /// for iOS only
+  /// On the web this is a no-op that completes normally.
   static Future<void> ensureAudioSession() =>
       NativeAudioManagement.ensureAudioSession();
 
   /// Enable speakerphone, but use bluetooth if audio output device available
   /// for iOS/Android only
+  /// On the web this is a no-op that completes normally.
   static Future<void> setSpeakerphoneOnButPreferBluetooth() =>
       NativeAudioManagement.setSpeakerphoneOnButPreferBluetooth();
 
