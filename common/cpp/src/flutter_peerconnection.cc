@@ -1613,13 +1613,17 @@ void FlutterPeerConnectionObserver::OnDataChannel(
   std::string event_channel =
       "FlutterWebRTC/dataChannelEvent" + id_ + channel_uuid;
 
-  std::unique_ptr<FlutterRTCDataChannelObserver> observer(
-      new FlutterRTCDataChannelObserver(data_channel, base_->messenger_,
-                                        base_->task_runner_,
-                                        event_channel));
-
+  // The observer registers itself with the channel in its constructor, so it
+  // is created under the lock, after the shutdown check. Once
+  // ~FlutterWebRTC() has taken the map, no new observer can register.
   base_->lock();
-  base_->data_channel_observers_[channel_uuid] = std::move(observer);
+  if (base_->shutting_down_) {
+    base_->unlock();
+    return;
+  }
+  base_->data_channel_observers_[channel_uuid] =
+      std::make_shared<FlutterRTCDataChannelObserver>(
+          data_channel, base_->messenger_, base_->task_runner_, event_channel);
   base_->unlock();
 
   EncodableMap params;

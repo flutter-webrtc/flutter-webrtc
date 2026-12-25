@@ -24,12 +24,28 @@ FlutterWebRTC::~FlutterWebRTC() {
   // the raster thread and the libwebrtc threads still run. Detach everything
   // they call back into before ~FlutterWebRTCBase frees it.
   DisposeAllRenderers();
-  for (auto& entry : data_channel_observers_) {
+
+  // OnDataChannel() runs on the signaling thread and checks shutting_down_
+  // under the same lock, so the map taken here holds every observer that is
+  // or will be registered. Unregister them outside the lock and keep them
+  // alive until the end of this destructor.
+  std::map<std::string, std::shared_ptr<FlutterRTCDataChannelObserver>>
+      data_channel_observers;
+  {
+    std::lock_guard<std::mutex> guard(mutex_);
+    shutting_down_ = true;
+    data_channel_observers.swap(data_channel_observers_);
+  }
+  for (auto& entry : data_channel_observers) {
     scoped_refptr<RTCDataChannel> data_channel = entry.second->data_channel();
     if (data_channel) {
       data_channel->UnregisterObserver();
     }
   }
+
+  // Close() releases the native connection. Its proxy is destroyed on the
+  // signaling thread through a blocking call, so connection and data channel
+  // callbacks that are still running there return before Close() does.
   for (auto& entry : peerconnection_observers_) {
     scoped_refptr<RTCPeerConnection> pc = entry.second->peerconnection();
     if (pc) {
@@ -49,7 +65,6 @@ FlutterWebRTC::~FlutterWebRTC() {
   video_sources_.clear();
   local_tracks_.clear();
   local_streams_.clear();
-  data_channel_observers_.clear();
   peerconnection_observers_.clear();
   peerconnections_.clear();
 }
