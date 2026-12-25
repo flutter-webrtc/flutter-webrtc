@@ -314,44 +314,85 @@ scoped_refptr<RTCMediaConstraints> FlutterWebRTCBase::ParseMediaConstraints(
 
 bool FlutterWebRTCBase::CreateIceServers(const EncodableList& iceServersArray,
                                          IceServer* ice_servers) {
+  // libwebrtc's IceServer holds a single uri, so every url needs its own slot.
+  struct Entry {
+    std::string username;
+    std::string password;
+    std::vector<std::string> uris;
+    size_t slots = 0;
+  };
+
   size_t size = iceServersArray.size();
+  std::vector<Entry> entries(size);
   for (size_t i = 0; i < size; i++) {
-    IceServer& ice_server = ice_servers[i];
+    Entry& entry = entries[i];
     EncodableMap iceServerMap = GetValue<EncodableMap>(iceServersArray[i]);
 
     if (iceServerMap.find(EncodableValue("username")) != iceServerMap.end()) {
-      ice_server.username = GetValue<std::string>(
+      entry.username = GetValue<std::string>(
           iceServerMap.find(EncodableValue("username"))->second);
     }
     if (iceServerMap.find(EncodableValue("credential")) != iceServerMap.end()) {
-      ice_server.password = GetValue<std::string>(
+      entry.password = GetValue<std::string>(
           iceServerMap.find(EncodableValue("credential"))->second);
     }
 
-    auto it = iceServerMap.find(EncodableValue("url"));
-    if (it != iceServerMap.end() && TypeIs<std::string>(it->second)) {
-      ice_server.uri = GetValue<std::string>(it->second);
-    }
-    it = iceServerMap.find(EncodableValue("urls"));
+    auto it = iceServerMap.find(EncodableValue("urls"));
     if (it != iceServerMap.end()) {
       if (TypeIs<std::string>(it->second)) {
-        ice_server.uri = GetValue<std::string>(it->second);
+        entry.uris.push_back(GetValue<std::string>(it->second));
       }
       if (TypeIs<EncodableList>(it->second)) {
         const EncodableList urls = GetValue<EncodableList>(it->second);
         for (auto url : urls) {
           if (TypeIs<EncodableMap>(url)) {
             const EncodableMap map = GetValue<EncodableMap>(url);
-            std::string value;
             auto it2 = map.find(EncodableValue("url"));
             if (it2 != map.end()) {
-              ice_server.uri = GetValue<std::string>(it2->second);
+              entry.uris.push_back(GetValue<std::string>(it2->second));
             }
           } else if (TypeIs<std::string>(url)) {
-            ice_server.uri = GetValue<std::string>(url);
+            entry.uris.push_back(GetValue<std::string>(url));
           }
         }
       }
+    }
+    // "url" is the legacy spelling; "urls" wins when both are present.
+    it = iceServerMap.find(EncodableValue("url"));
+    if (entry.uris.empty() && it != iceServerMap.end() &&
+        TypeIs<std::string>(it->second)) {
+      entry.uris.push_back(GetValue<std::string>(it->second));
+    }
+  }
+
+  // There are only kMaxIceServerSize slots. Hand them out one url per entry at
+  // a time, so a long url list cannot push a later entry out.
+  const size_t max_slots = kMaxIceServerSize;
+  size_t used = 0;
+  bool assigned = true;
+  while (assigned && used < max_slots) {
+    assigned = false;
+    for (Entry& entry : entries) {
+      if (entry.slots < entry.uris.size() && used < max_slots) {
+        entry.slots++;
+        used++;
+        assigned = true;
+      }
+    }
+  }
+
+  // The configuration is reused between peer connections, so clear every slot.
+  for (size_t i = 0; i < max_slots; i++) {
+    ice_servers[i] = IceServer();
+  }
+
+  size_t slot = 0;
+  for (const Entry& entry : entries) {
+    for (size_t i = 0; i < entry.slots; i++) {
+      IceServer& ice_server = ice_servers[slot++];
+      ice_server.uri = entry.uris[i];
+      ice_server.username = entry.username;
+      ice_server.password = entry.password;
     }
   }
   return size > 0;
