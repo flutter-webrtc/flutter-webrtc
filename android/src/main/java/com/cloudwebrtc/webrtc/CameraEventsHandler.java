@@ -2,6 +2,8 @@ package com.cloudwebrtc.webrtc;
 
 import android.util.Log;
 
+import com.cloudwebrtc.webrtc.video.LocalVideoTrack;
+
 import org.webrtc.CameraVideoCapturer;
 
 class CameraEventsHandler implements CameraVideoCapturer.CameraEventsHandler {
@@ -16,6 +18,12 @@ class CameraEventsHandler implements CameraVideoCapturer.CameraEventsHandler {
     }
     private final static String TAG = FlutterWebRTCPlugin.TAG;
     private CameraState state = CameraState.NEW;
+    // Set once the camera's track exists; read on the camera thread.
+    private volatile LocalVideoTrack videoTrack;
+
+    void setVideoTrack(LocalVideoTrack videoTrack) {
+        this.videoTrack = videoTrack;
+    }
 
     public void waitForCameraOpen() {
         Log.d(TAG, "CameraEventsHandler.waitForCameraOpen");
@@ -45,6 +53,10 @@ class CameraEventsHandler implements CameraVideoCapturer.CameraEventsHandler {
     public void onCameraError(String errorDescription) {
         Log.d(TAG, String.format("CameraEventsHandler.onCameraError: errorDescription=%s", errorDescription));
         state = CameraState.ERROR;
+        LocalVideoTrack track = videoTrack;
+        if (track != null) {
+            track.onCameraError(errorDescription);
+        }
     }
 
     // Called when camera is disconnected.
@@ -52,6 +64,10 @@ class CameraEventsHandler implements CameraVideoCapturer.CameraEventsHandler {
     public void onCameraDisconnected() {
         Log.d(TAG, "CameraEventsHandler.onCameraDisconnected");
         state = CameraState.DISCONNECTED;
+        LocalVideoTrack track = videoTrack;
+        if (track != null) {
+            track.onCameraDisconnected();
+        }
     }
 
     // Invoked when camera stops receiving frames
