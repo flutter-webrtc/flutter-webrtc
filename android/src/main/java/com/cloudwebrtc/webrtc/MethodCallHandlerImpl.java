@@ -2240,22 +2240,29 @@ public class MethodCallHandlerImpl implements MethodCallHandler, StateProvider {
 
   public void peerConnectionAddICECandidate(ConstraintsMap candidateMap, final String id,
                                             final Result result) {
-    boolean res = false;
     PeerConnection peerConnection = getPeerConnection(id);
-    if (peerConnection != null) {
-      int sdpMLineIndex = 0;
-      if (!candidateMap.isNull("sdpMLineIndex")) {
-        sdpMLineIndex = candidateMap.getInt("sdpMLineIndex");
-      }
-      IceCandidate candidate = new IceCandidate(
-          candidateMap.getString("sdpMid"),
-          sdpMLineIndex,
-          candidateMap.getString("candidate"));
-      res = peerConnection.addIceCandidate(candidate);
-    } else {
+    if (peerConnection == null) {
       resultError("peerConnectionAddICECandidate", "peerConnection is null", result);
+      return;
     }
-    result.success(res);
+    String sdp = candidateMap.getString("candidate");
+    boolean endOfCandidates = sdp == null || sdp.isEmpty();
+    if (endOfCandidates) {
+      result.success(true);
+      return;
+    }
+    if (candidateMap.isNull("sdpMid") && candidateMap.isNull("sdpMLineIndex")) {
+      resultError("peerConnectionAddICECandidate", "candidate is missing both sdpMid and sdpMLineIndex", result);
+      return;
+    }
+    result.success(peerConnection.addIceCandidate(toIceCandidate(candidateMap)));
+  }
+
+  static IceCandidate toIceCandidate(ConstraintsMap candidateMap) {
+    return new IceCandidate(
+        candidateMap.isNull("sdpMid") ? "" : candidateMap.getString("sdpMid"),
+        candidateMap.isNull("sdpMLineIndex") ? 0 : candidateMap.getInt("sdpMLineIndex"),
+        candidateMap.getString("candidate"));
   }
 
   public void peerConnectionGetStats(String trackId, String id, final Result result) {
