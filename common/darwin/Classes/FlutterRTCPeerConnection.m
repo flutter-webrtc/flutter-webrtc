@@ -648,9 +648,9 @@
 
     if (peerConnection.configuration.sdpSemantics == RTCSdpSemanticsUnifiedPlan) {
       for (RTCRtpTransceiver* transceiver in peerConnection.transceivers) {
-        if (transceiver.receiver != nil &&
-            [transceiver.receiver.receiverId isEqualToString:rtpReceiver.receiverId]) {
-          [event setValue:[self transceiverToMap:transceiver] forKey:@"transceiver"];
+        if ([transceiver.receiver isEqual:rtpReceiver]) {
+          event[@"transceiver"] = [self transceiverToMap:transceiver];
+          break;
         }
       }
     }

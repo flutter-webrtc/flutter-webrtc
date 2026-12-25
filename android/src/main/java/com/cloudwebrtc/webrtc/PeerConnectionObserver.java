@@ -65,9 +65,6 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
   // that exact object.
   private final Map<String, MediaStreamTrack> remoteTracksByReceiver =
       new ConcurrentHashMap<>();
-  // onAddTrack writes from the signaling thread while the method handlers
-  // read from the platform thread.
-  final Map<String, RtpTransceiver> transceivers = new ConcurrentHashMap<>();
   // Unified Plan: the transceiver WebRTC hands to onTrack, by receiver id,
   // for the onAddTrack that WebRTC calls right after it for the same
   // receiver. That object is kept alive by WebRTC's JNI observer for the
@@ -235,17 +232,20 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
     }
   }
 
+  // WebRTC has no transceiver id, and either half of this one can repeat.
+  // Re-adding a local track can reuse its sender id, but gets a fresh receiver id.
+  // A remote offer can reuse a receiver id, but gets a fresh sender id.
+  private static String transceiverId(RtpTransceiver transceiver) {
+    return transceiver.getSender().id() + ":" + transceiver.getReceiver().id();
+  }
+
   RtpTransceiver getRtpTransceiverById(String id) {
-    RtpTransceiver transceiver = transceivers.get(id);
-    if (null == transceiver) {
-      List<RtpTransceiver> transceivers = peerConnection.getTransceivers();
-      for (RtpTransceiver t : transceivers) {
-        if (id.equals(t.getMid())) {
-          transceiver = t;
-        }
+    for (RtpTransceiver transceiver : peerConnection.getTransceivers()) {
+      if (transceiverId(transceiver).equals(id)) {
+        return transceiver;
       }
     }
-    return transceiver;
+    return null;
   }
 
   RtpSender getRtpSenderById(String id) {
@@ -619,12 +619,7 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
       // made WebRTC abort the app.
       RtpTransceiver transceiver = trackTransceivers.remove(receiver.id());
       if (transceiver != null) {
-        String transceiverId = transceiver.getMid();
-        if (null == transceiverId) {
-          transceiverId = stateProvider.getNextStreamUUID();
-          this.transceivers.put(transceiverId,transceiver);
-        }
-        params.putMap("transceiver", transceiverToMap(transceiverId, transceiver));
+        params.putMap("transceiver", transceiverToMap(transceiver));
       }
     }
     sendEvent(params);
@@ -1085,9 +1080,9 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
     return info.toMap();
   }
 
-  Map<String, Object> transceiverToMap(String transceiverId, RtpTransceiver transceiver) {
+  Map<String, Object> transceiverToMap(RtpTransceiver transceiver) {
     ConstraintsMap info = new ConstraintsMap();
-    info.putString("transceiverId", transceiverId);
+    info.putString("transceiverId", transceiverId(transceiver));
     if (transceiver.getMid() == null) {
       info.putString("mid", "");
     } else {
@@ -1140,12 +1135,7 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
     } else {
       transceiver = peerConnection.addTransceiver(track);
     }
-    String transceiverId = transceiver.getMid();
-    if (null == transceiverId) {
-      transceiverId = stateProvider.getNextStreamUUID();
-    }
-    transceivers.put(transceiverId, transceiver);
-    result.success(transceiverToMap(transceiverId, transceiver));
+    result.success(transceiverToMap(transceiver));
   }
 
   public void addTransceiverOfType(String mediaType, Map<String, Object> transceiverInit, Result result) {
@@ -1159,12 +1149,7 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
     } else {
       transceiver = peerConnection.addTransceiver(stringToMediaType(mediaType));
     }
-    String transceiverId = transceiver.getMid();
-    if (null == transceiverId) {
-      transceiverId = stateProvider.getNextStreamUUID();
-    }
-    transceivers.put(transceiverId, transceiver);
-    result.success(transceiverToMap(transceiverId, transceiver));
+    result.success(transceiverToMap(transceiver));
   }
 
   public void rtpTransceiverSetDirection(String direction, String transceiverId, Result result) {
@@ -1381,12 +1366,7 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
     List<RtpTransceiver> transceivers = peerConnection.getTransceivers();
     ConstraintsArray transceiversParams = new ConstraintsArray();
     for (RtpTransceiver transceiver : transceivers) {
-      String transceiverId = transceiver.getMid();
-      if (null == transceiverId) {
-        transceiverId = stateProvider.getNextStreamUUID();
-        this.transceivers.put(transceiverId,transceiver);
-      }
-      transceiversParams.pushMap(new ConstraintsMap(transceiverToMap(transceiverId, transceiver)));
+      transceiversParams.pushMap(new ConstraintsMap(transceiverToMap(transceiver)));
     }
     ConstraintsMap params = new ConstraintsMap();
     params.putArray("transceivers", transceiversParams.toArrayList());
