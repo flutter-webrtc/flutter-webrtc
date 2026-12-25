@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -34,6 +36,53 @@ void main() {
   tearDown(() {
     methodChannel.setMockMethodCallHandler(null);
     eventChannel.setMockMethodCallHandler(null);
+  });
+
+  test('reentrant and concurrent close calls wait for native teardown',
+      () async {
+    final started = Completer<void>();
+    final release = Completer<void>();
+    methodChannel.setMockMethodCallHandler((call) async {
+      if (call.method == 'initialize') return;
+      calls.add(call.method);
+      started.complete();
+      await release.future;
+    });
+    eventChannel.setMockMethodCallHandler((call) async {
+      calls.add(call.method);
+    });
+    final channel =
+        RTCDataChannelNative(peerConnectionId, 'label', 1, flutterId);
+    channel.stateChangeStream.listen((_) {}, onDone: () => calls.add('done'));
+    Future<void>? reentrant;
+    channel.onDataChannelState = (_) => reentrant = channel.close();
+
+    final first = channel.close();
+    final second = channel.close();
+    var completed = false;
+    final waiter = second.then((_) => completed = true);
+    await started.future;
+    release.complete();
+    expect(completed, isFalse);
+    await Future.wait([first, second, reentrant!]);
+    await waiter;
+    expect(reentrant, same(first));
+    expect(second, same(first));
+    expect(calls, ['listen', 'cancel', 'done', 'dataChannelClose']);
+  });
+
+  test('repeated close reports the same native error', () async {
+    methodChannel.setMockMethodCallHandler((call) async {
+      if (call.method == 'initialize') return;
+      calls.add(call.method);
+      throw PlatformException(code: 'close_failed');
+    });
+    final channel =
+        RTCDataChannelNative(peerConnectionId, 'label', 1, flutterId);
+    final first = channel.close();
+    await expectLater(first, throwsA(isA<PlatformException>()));
+    await expectLater(channel.close(), throwsA(isA<PlatformException>()));
+    expect(calls, ['dataChannelClose']);
   });
 
   test('close() transitions state to closed', () async {
