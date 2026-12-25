@@ -1,6 +1,10 @@
 
 # Changelog
 
+[Unreleased]
+
+* feat: `fieldTrials` initialize() option to pass extra WebRTC field trials (`Name/Value/` pairs, e.g. NetEq tuning) on Android, Windows and Linux.
+
 [1.8.0] - 2026-12-14
 
 > **Important: CocoaPods no longer receives WebRTC updates on iOS/macOS.**

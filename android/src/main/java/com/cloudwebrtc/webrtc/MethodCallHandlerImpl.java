@@ -37,6 +37,7 @@ import com.cloudwebrtc.webrtc.utils.Callback;
 import com.cloudwebrtc.webrtc.utils.ConstraintsArray;
 import com.cloudwebrtc.webrtc.utils.ConstraintsMap;
 import com.cloudwebrtc.webrtc.utils.EglUtils;
+import com.cloudwebrtc.webrtc.utils.FieldTrials;
 import com.cloudwebrtc.webrtc.utils.ObjectType;
 import com.cloudwebrtc.webrtc.utils.PermissionUtils;
 import com.cloudwebrtc.webrtc.utils.Utils;
@@ -243,13 +244,14 @@ public class MethodCallHandlerImpl implements MethodCallHandler, StateProvider {
     }
     mPeerConnectionObservers.clear();
   }
-  private void initialize(boolean bypassVoiceProcessing, boolean androidUseHardwareAudioProcessing, int networkIgnoreMask, boolean forceSWCodec, List<String> forceSWCodecList,
-  @Nullable ConstraintsMap androidAudioConfiguration, Severity logSeverity, @Nullable Integer audioSampleRate, @Nullable Integer audioOutputSampleRate, boolean enableWARP, boolean zeroPlayoutDelay, boolean enableFlexFec) {
+  // Returns an error message, or null once the factory exists.
+  @Nullable
+  private String initialize(boolean bypassVoiceProcessing, boolean androidUseHardwareAudioProcessing, int networkIgnoreMask, boolean forceSWCodec, List<String> forceSWCodecList,
+  @Nullable ConstraintsMap androidAudioConfiguration, Severity logSeverity, @Nullable Integer audioSampleRate, @Nullable Integer audioOutputSampleRate, boolean enableWARP, boolean zeroPlayoutDelay, boolean enableFlexFec,
+  @Nullable String extraFieldTrials) {
     if (mFactory != null) {
-      return;
+      return null;
     }
-
-    warpEnabled = enableWARP;
 
     InitializationOptions.Builder initializationOptionsBuilder =
             InitializationOptions.builder(context)
@@ -266,10 +268,19 @@ public class MethodCallHandlerImpl implements MethodCallHandler, StateProvider {
     if (enableFlexFec) {
       fieldTrials += FIELD_TRIAL_FLEXFEC;
     }
+    // Fail before anything is set up if the extra trials are malformed or
+    // clash with the ones above.
+    try {
+      fieldTrials = FieldTrials.append(fieldTrials, extraFieldTrials);
+    } catch (IllegalArgumentException e) {
+      return e.getMessage();
+    }
     if (!fieldTrials.isEmpty()) {
       initializationOptionsBuilder.setFieldTrials(fieldTrials);
       Log.d(TAG, "enabled field trials: " + fieldTrials);
     }
+
+    warpEnabled = enableWARP;
 
     PeerConnectionFactory.initialize(initializationOptionsBuilder.createInitializationOptions());
 
@@ -415,7 +426,7 @@ public class MethodCallHandlerImpl implements MethodCallHandler, StateProvider {
     mFactory = factoryBuilder
             .setAudioDeviceModule(audioDeviceModule)
             .createPeerConnectionFactory();
-
+    return null;
   }
 
   @Override
@@ -535,7 +546,19 @@ public class MethodCallHandlerImpl implements MethodCallHandler, StateProvider {
           enableFlexFec = constraintsMap.getBoolean("enableFlexFec");
         }
 
-        initialize(enableBypassVoiceProcessing, androidUseHardwareAudioProcessing, networkIgnoreMask, forceSWCodec, forceSWCodecList, androidAudioConfiguration, logSeverity, audioSampleRate, audioOutputSampleRate, enableWARP, zeroPlayoutDelay, enableFlexFec);
+        // Extra field trials, "Name1/Value1/Name2/Value2/". Read here for the
+        // same reason as the options above.
+        String extraFieldTrials = null;
+        if (constraintsMap.hasKey("fieldTrials")
+                && constraintsMap.getType("fieldTrials") == ObjectType.String) {
+          extraFieldTrials = constraintsMap.getString("fieldTrials");
+        }
+
+        String error = initialize(enableBypassVoiceProcessing, androidUseHardwareAudioProcessing, networkIgnoreMask, forceSWCodec, forceSWCodecList, androidAudioConfiguration, logSeverity, audioSampleRate, audioOutputSampleRate, enableWARP, zeroPlayoutDelay, enableFlexFec, extraFieldTrials);
+        if (error != null) {
+          resultError("initialize", error, result);
+          break;
+        }
         result.success(null);
         break;
       }
