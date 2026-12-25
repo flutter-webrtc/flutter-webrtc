@@ -57,7 +57,7 @@ public class CameraUtils {
 
   public void setFocusMode(MethodCall call, AnyThreadResult result) {
     String trackId = call.argument("trackId");
-    String mode = call.argument("mode");
+    String mode = call.argument("focusMode");
     VideoCapturerInfo info = getUserMediaImpl.getCapturerInfo(trackId);
     if (info == null) {
       resultError("setFocusMode", "Video capturer not found for id: " + trackId, result);
@@ -266,7 +266,127 @@ public class CameraUtils {
     resultError("setFocusPoint", "[setFocusPoint] Video capturer not compatible", result);
   }
 
-  public void setExposureMode(MethodCall call, AnyThreadResult result) {}
+  public void setExposureMode(MethodCall call, AnyThreadResult result) {
+    String trackId = call.argument("trackId");
+    String mode = call.argument("exposureMode");
+    VideoCapturerInfo info = getUserMediaImpl.getCapturerInfo(trackId);
+    if (info == null) {
+      resultError("setExposureMode", "Video capturer not found for id: " + trackId, result);
+      return;
+    }
+
+    if (info.capturer instanceof Camera2Capturer) {
+      CameraCaptureSession captureSession;
+      CameraDevice cameraDevice;
+      CameraEnumerationAndroid.CaptureFormat captureFormat;
+      int fpsUnitFactor;
+      Surface surface;
+      Handler cameraThreadHandler;
+      CameraManager manager;
+
+      try {
+        Object session =
+                getPrivateProperty(
+                        Camera2Capturer.class.getSuperclass(), info.capturer, "currentSession");
+        manager =
+                (CameraManager)
+                        getPrivateProperty(Camera2Capturer.class, info.capturer, "cameraManager");
+        captureSession =
+                (CameraCaptureSession)
+                        getPrivateProperty(session.getClass(), session, "captureSession");
+        cameraDevice =
+                (CameraDevice) getPrivateProperty(session.getClass(), session, "cameraDevice");
+        captureFormat =
+                (CameraEnumerationAndroid.CaptureFormat) getPrivateProperty(session.getClass(), session, "captureFormat");
+        fpsUnitFactor = (int) getPrivateProperty(session.getClass(), session, "fpsUnitFactor");
+        surface = (Surface) getPrivateProperty(session.getClass(), session, "surface");
+        cameraThreadHandler =
+                (Handler) getPrivateProperty(session.getClass(), session, "cameraThreadHandler");
+      } catch (NoSuchFieldWithNameException e) {
+        // Most likely the upstream Camera2Capturer class have changed
+        resultError("setExposureMode", "[setExposureMode] Failed to get `" + e.fieldName + "` from `" + e.className + "`", result);
+        return;
+      }
+
+      try {
+        final CameraCharacteristics cameraCharacteristics = manager.getCameraCharacteristics(cameraDevice.getId());
+        final CaptureRequest.Builder captureRequestBuilder =
+                cameraDevice.createCaptureRequest(CameraDevice.TEMPLATE_RECORD);
+        switch (mode) {
+          case "locked":
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+                    && !cameraCharacteristics.get(CameraCharacteristics.CONTROL_AE_LOCK_AVAILABLE)) {
+              resultError("setExposureMode", "[setExposureMode] Camera does not support exposure lock", result);
+              return;
+            }
+            captureRequestBuilder.set(CaptureRequest.CONTROL_AE_LOCK, true);
+            break;
+          case "auto":
+            captureRequestBuilder.set(CaptureRequest.CONTROL_AE_LOCK, false);
+            break;
+          default:
+            break;
+        }
+
+        captureRequestBuilder.set(
+                CaptureRequest.FLASH_MODE,
+                isTorchOn ? CaptureRequest.FLASH_MODE_TORCH : CaptureRequest.FLASH_MODE_OFF);
+
+        captureRequestBuilder.set(
+                CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE,
+                new Range<>(
+                        captureFormat.framerate.min / fpsUnitFactor,
+                        captureFormat.framerate.max / fpsUnitFactor));
+
+        captureRequestBuilder.addTarget(surface);
+        captureSession.setRepeatingRequest(
+                captureRequestBuilder.build(), null, cameraThreadHandler);
+      } catch (CameraAccessException e) {
+        // Should never happen since we are already accessing the camera
+        throw new RuntimeException(e);
+      }
+
+      result.success(null);
+      return;
+    }
+
+    if (info.capturer instanceof Camera1Capturer) {
+      Camera camera;
+      try {
+        Object session =
+                getPrivateProperty(
+                        Camera1Capturer.class.getSuperclass(), info.capturer, "currentSession");
+        camera = (Camera) getPrivateProperty(session.getClass(), session, "camera");
+      } catch (NoSuchFieldWithNameException e) {
+        // Most likely the upstream Camera1Capturer class have changed
+        resultError("setExposureMode", "[setExposureMode] Failed to get `" + e.fieldName + "` from `" + e.className + "`", result);
+        return;
+      }
+
+      Camera.Parameters params = camera.getParameters();
+      switch (mode) {
+        case "locked":
+          if (!params.isAutoExposureLockSupported()) {
+            resultError("setExposureMode", "[setExposureMode] Camera does not support exposure lock", result);
+            return;
+          }
+          params.setAutoExposureLock(true);
+          break;
+        case "auto":
+          if (params.isAutoExposureLockSupported()) {
+            params.setAutoExposureLock(false);
+          }
+          break;
+        default:
+          break;
+      }
+      camera.setParameters(params);
+
+      result.success(null);
+      return;
+    }
+    resultError("setExposureMode", "[setExposureMode] Video capturer not compatible", result);
+  }
 
   public void setExposurePoint(MethodCall call,Point exposurePoint,  AnyThreadResult result) {
     String trackId = call.argument("trackId");
