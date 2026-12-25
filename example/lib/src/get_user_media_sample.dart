@@ -131,11 +131,18 @@ class _GetUserMediaSampleState extends State<GetUserMediaSample> {
         .getVideoTracks()
         .firstWhere((track) => track.kind == 'video');
 
-    await _mediaRecorder!.start(
-      _mediaRecorderFilePath!,
-      videoTrack: videoTrack,
-      audioChannel: RecorderAudioChannel.OUTPUT,
-    );
+    try {
+      await _mediaRecorder!.start(
+        _mediaRecorderFilePath!,
+        videoTrack: videoTrack,
+      );
+    } catch (e) {
+      print(e.toString());
+      if (!mounted) return;
+      setState(() {
+        _mediaRecorder = null;
+      });
+    }
   }
 
   void _stopRecording() async {
