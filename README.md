@@ -82,6 +82,37 @@ post_install do |installer|
 end
 ```
 
+### macOS
+
+Flutter macOS apps run in the App Sandbox by default. Add the following entries to both of your entitlements files, located in `<project root>/macos/Runner/DebugProfile.entitlements` and `<project root>/macos/Runner/Release.entitlements`:
+
+```xml
+<key>com.apple.security.network.client</key>
+<true/>
+<key>com.apple.security.network.server</key>
+<true/>
+```
+
+These entries allow your app to reach STUN/TURN servers and other peers (`network.client`) and to open the local sockets that peer connections use (`network.server`). The Flutter project template already adds `com.apple.security.network.server` to _DebugProfile.entitlements_ (don't add it twice), but not to _Release.entitlements_, so without these entries a connection may work in debug builds and fail in release builds.
+
+If your app uses the camera or microphone, also add the following to both entitlements files:
+
+```xml
+<key>com.apple.security.device.camera</key>
+<true/>
+<key>com.apple.security.device.microphone</key>
+<true/>
+```
+
+And add the following entry to your _Info.plist_ file, located in `<project root>/macos/Runner/Info.plist`:
+
+```xml
+<key>NSCameraUsageDescription</key>
+<string>$(PRODUCT_NAME) Camera Usage!</string>
+<key>NSMicrophoneUsageDescription</key>
+<string>$(PRODUCT_NAME) Microphone Usage!</string>
+```
+
 ### Android
 
 Ensure the following permission is present in your Android Manifest file, located in `<project root>/android/app/src/main/AndroidManifest.xml`:
