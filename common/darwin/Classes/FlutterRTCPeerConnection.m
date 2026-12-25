@@ -24,8 +24,8 @@
 }
 
 - (void)setEventSink:(FlutterEventSink)eventSink {
-  objc_setAssociatedObject(self, @selector(eventSink), eventSink,
-                           OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+  // Atomic: the signaling thread reads it while the main thread replaces it.
+  objc_setAssociatedObject(self, @selector(eventSink), eventSink, OBJC_ASSOCIATION_COPY);
 }
 
 - (FlutterEventChannel*)eventChannel {
@@ -586,7 +586,6 @@
   dataChannel.peerConnectionId = peerConnection.flutterId;
   dataChannel.eventQueue = nil;
   dataChannel.delegate = self;
-  peerConnection.dataChannels[flutterChannelId] = dataChannel;
 
   FlutterEventChannel* eventChannel = [FlutterEventChannel
       eventChannelWithName:[NSString stringWithFormat:@"FlutterWebRTC/dataChannelEvent%1$@%2$@",
@@ -597,6 +596,11 @@
   dataChannel.flutterChannelId = flutterChannelId;
 
   dispatch_async(dispatch_get_main_queue(), ^{
+    if (peerConnection.closedByPlugin) {
+      dataChannel.delegate = nil;
+      return;
+    }
+    peerConnection.dataChannels[flutterChannelId] = dataChannel;
     // setStreamHandler on main thread
     [eventChannel setStreamHandler:dataChannel];
     FlutterEventSink eventSink = peerConnection.eventSink;
