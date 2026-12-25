@@ -49,7 +49,7 @@
     [self.eventQueue removeAllObjects];
   }
   for (id event in queued) {
-    postEvent(sink, event);
+    FlutterWebRTCPostEvent(sink, event);
   }
   return nil;
 }
@@ -648,7 +648,7 @@
     @"state" : [self stringFromState:stateChanged]
   };
   if (frameCryptor.eventSink) {
-    postEvent(frameCryptor.eventSink, event);
+    FlutterWebRTCPostEvent(frameCryptor.eventSink, event);
   } else {
     // No Dart listener yet: buffer so a state such as decryptionFailed that
     // fires right after creation is delivered once -onListen attaches.
