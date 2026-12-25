@@ -106,7 +106,7 @@ NSArray<RTCDesktopSource*>* _captureSources;
       {
           'audio': false,
           'video": {
-              'deviceId':  {'exact': sourceId},
+              'deviceId':  {'exact': sourceId}, // or just sourceId
               'mandatory': {
                   'frameRate': 30.0
               },
@@ -120,8 +120,10 @@ NSArray<RTCDesktopSource*>* _captureSources;
   if ([videoConstraints isKindOfClass:[NSNumber class]] && [videoConstraints boolValue] == YES) {
     useDefaultScreen = YES;
   } else if ([videoConstraints isKindOfClass:[NSDictionary class]]) {
-    NSDictionary* deviceId = videoConstraints[@"deviceId"];
-    if (deviceId != nil && [deviceId isKindOfClass:[NSDictionary class]]) {
+    id deviceId = videoConstraints[@"deviceId"];
+    if ([deviceId isKindOfClass:[NSString class]] && [deviceId length] > 0) {
+      sourceId = deviceId;
+    } else if ([deviceId isKindOfClass:[NSDictionary class]]) {
       if (deviceId[@"exact"] != nil) {
         sourceId = deviceId[@"exact"];
         if (sourceId == nil) {
