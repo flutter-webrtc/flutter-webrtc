@@ -38,6 +38,8 @@ class RTCDataChannelNative extends RTCDataChannel {
 
   int? _dataChannelId;
   RTCDataChannelState? _state;
+  RTCDataChannelState _reportedState =
+      RTCDataChannelState.RTCDataChannelConnecting;
   StreamSubscription<dynamic>? _eventSubscription;
   Completer<void>? _closeCompleter;
 
@@ -63,27 +65,35 @@ class RTCDataChannelNative extends RTCDataChannel {
   final _messageController =
       StreamController<RTCDataChannelMessage>.broadcast(sync: true);
 
+  // The native side also reports the current state when it registers its
+  // observer, which can repeat a real change or arrive after a later one.
+  void _reportState(RTCDataChannelState state) {
+    if (state.index <= _reportedState.index) return;
+    _state = _reportedState = state;
+    onDataChannelState?.call(state);
+    if (isClosed) return;
+    _stateChangeController.add(state);
+  }
+
   /// RTCDataChannel event listener.
   void eventListener(dynamic event) {
-    // Nothing to report once the channel is closed. The controller guards
-    // below cover the other case, where the app's callback closes this channel
-    // or its peer connection while the event is being delivered.
+    // Nothing to report once the channel is closed. The later checks cover the
+    // other case, where the app's callback closes this channel or its peer
+    // connection while the event is being delivered.
     if (isClosed) {
       return;
     }
     final Map<dynamic, dynamic> map = event;
     switch (map['event']) {
       case 'dataChannelStateChanged':
-        _dataChannelId = map['id'];
-        _state = rtcDataChannelStateForString(map['state']);
-        onDataChannelState?.call(_state!);
-
-        if (!_stateChangeController.isClosed) {
-          _stateChangeController.add(_state!);
-        }
+        if (map['id'] != -1) _dataChannelId = map['id'];
+        _reportState(rtcDataChannelStateForString(map['state']));
         break;
       case 'dataChannelReceiveMessage':
         _dataChannelId = map['id'];
+        // Only an open channel delivers messages.
+        _reportState(RTCDataChannelState.RTCDataChannelOpen);
+        if (isClosed) return;
 
         var type = _typeStringToMessageType[map['type']];
         dynamic data = map['data'];

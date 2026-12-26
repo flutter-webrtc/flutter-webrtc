@@ -595,6 +595,7 @@
 
   dataChannel.eventChannel = eventChannel;
   dataChannel.flutterChannelId = flutterChannelId;
+  [self dataChannelDidChangeState:dataChannel];
 
   dispatch_async(dispatch_get_main_queue(), ^{
     // setStreamHandler on main thread

@@ -545,7 +545,8 @@ class RTCPeerConnectionNative extends RTCPeerConnection {
       });
 
       final dataChannel = RTCDataChannelNative(
-          _peerConnectionId, label, response['id'], response['flutterId']);
+          _peerConnectionId, label, response['id'], response['flutterId'],
+          state: RTCDataChannelState.RTCDataChannelConnecting);
       _trackDataChannel(dataChannel);
       return dataChannel;
     } on PlatformException catch (e) {
