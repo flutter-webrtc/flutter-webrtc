@@ -119,6 +119,9 @@ void postEvent(FlutterEventSink _Nullable sink, id _Nullable event) {
   BOOL _speakerOnButPreferBluetooth;
   AVAudioSessionPort _preferredInput;
   AudioManager* _audioManager;
+#if TARGET_OS_IPHONE
+  NSArray<NSSet<NSString*>*>* _reportedAudioDevices;
+#endif
 #if TARGET_OS_IPHONE || TARGET_OS_OSX
   FlutterRTCVideoPlatformViewFactory *_platformViewFactory;
 #endif
@@ -397,8 +400,32 @@ static BOOL FlutterWebRTCRejectClosedPeerConnection(RTCPeerConnection* peerConne
 - (FlutterError* _Nullable)onListenWithArguments:(id _Nullable)arguments
                                        eventSink:(nonnull FlutterEventSink)sink {
   _eventSink = sink;
+#if TARGET_OS_IPHONE
+  _reportedAudioDevices = [self currentAudioDevices];
+#endif
   return nil;
 }
+
+#if TARGET_OS_IPHONE
+- (NSArray<NSSet<NSString*>*>*)currentAudioDevices {
+  AVAudioSession* session = [AVAudioSession sharedInstance];
+  AVAudioSessionRouteDescription* route = session.currentRoute;
+  return @[
+    [NSSet setWithArray:[session.availableInputs valueForKey:@"UID"] ?: @[]],
+    [NSSet setWithArray:[route.inputs valueForKey:@"UID"] ?: @[]],
+    [NSSet setWithArray:[route.outputs valueForKey:@"UID"] ?: @[]],
+  ];
+}
+
+- (void)reportDeviceChange:(BOOL)always {
+  NSArray<NSSet<NSString*>*>* devices = [self currentAudioDevices];
+  if (!always && [devices isEqual:_reportedAudioDevices]) {
+    return;
+  }
+  _reportedAudioDevices = devices;
+  postEvent(self.eventSink, @{@"event" : @"onDeviceChange"});
+}
+#endif
 
 - (void)didSessionRouteChange:(NSNotification*)notification {
 #if TARGET_OS_IPHONE
@@ -410,7 +437,12 @@ static BOOL FlutterWebRTCRejectClosedPeerConnection(RTCPeerConnection* peerConne
        routeChangeReason == AVAudioSessionRouteChangeReasonOldDeviceUnavailable ||
        routeChangeReason == AVAudioSessionRouteChangeReasonCategoryChange ||
        routeChangeReason == AVAudioSessionRouteChangeReasonOverride)) {
-    postEvent(self.eventSink, @{@"event" : @"onDeviceChange"});
+    BOOL pluggedOrUnplugged =
+        routeChangeReason == AVAudioSessionRouteChangeReasonNewDeviceAvailable ||
+        routeChangeReason == AVAudioSessionRouteChangeReasonOldDeviceUnavailable;
+    dispatch_async(dispatch_get_main_queue(), ^{
+      [self reportDeviceChange:pluggedOrUnplugged];
+    });
   }
 #endif
 }
@@ -1386,7 +1418,7 @@ static BOOL FlutterWebRTCRejectClosedPeerConnection(RTCPeerConnection* peerConne
     _speakerOnButPreferBluetooth = NO;
     if (self.audioSessionManagementEnabled) {
       [AudioUtils setSpeakerphoneOn:_speakerOn];
-      postEvent(self.eventSink, @{@"event" : @"onDeviceChange"});
+      [self reportDeviceChange:NO];
     }
     result(nil);
   }
