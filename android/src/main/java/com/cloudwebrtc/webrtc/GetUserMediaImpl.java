@@ -107,7 +107,8 @@ public class GetUserMediaImpl {
 
     static final String TAG = FlutterWebRTCPlugin.TAG;
 
-    private final Map<String, VideoCapturerInfoEx> mVideoCapturers = new HashMap<>();
+    @VisibleForTesting
+    final Map<String, VideoCapturerInfoEx> mVideoCapturers = new HashMap<>();
     private final Map<String, SurfaceTextureHelper> mSurfaceTextureHelpers = new HashMap<>();
     private final StateProvider stateProvider;
     private final Context applicationContext;
@@ -928,6 +929,24 @@ public class GetUserMediaImpl {
         return trackParams;
     }
 
+    /** The entry of a secondary track, which uses the camera of {@code primary}. */
+    @VisibleForTesting
+    static VideoCapturerInfoEx shareCapturer(VideoCapturerInfoEx primary, String primaryTrackId) {
+        VideoCapturerInfoEx sharedInfo = new VideoCapturerInfoEx();
+        sharedInfo.width = primary.width;
+        sharedInfo.height = primary.height;
+        sharedInfo.fps = primary.fps;
+        sharedInfo.cameraName = primary.cameraName;
+        sharedInfo.facingMode = primary.facingMode;
+        sharedInfo.isScreenCapture = false;
+        sharedInfo.capturer = null;
+        sharedInfo.videoSource = primary.videoSource;
+        // The camera may still be opening: both requests wait for the same outcome.
+        sharedInfo.cameraEventsHandler = primary.cameraEventsHandler;
+        sharedInfo.primaryTrackId = primaryTrackId;
+        return sharedInfo;
+    }
+
     /**
      * Creates a secondary VideoTrack that shares the already-open camera session of {@code primary}.
      * No new camera is opened; a new VideoTrack is simply derived from the existing VideoSource.
@@ -938,17 +957,7 @@ public class GetUserMediaImpl {
         PeerConnectionFactory pcFactory = stateProvider.getPeerConnectionFactory();
         String trackId = stateProvider.getNextTrackUUID();
 
-        VideoCapturerInfoEx sharedInfo = new VideoCapturerInfoEx();
-        sharedInfo.width = primary.width;
-        sharedInfo.height = primary.height;
-        sharedInfo.fps = primary.fps;
-        sharedInfo.cameraName = primary.cameraName;
-        sharedInfo.facingMode = primary.facingMode;
-        sharedInfo.isScreenCapture = false;
-        sharedInfo.capturer = null;
-        sharedInfo.videoSource = primary.videoSource;
-        sharedInfo.primaryTrackId = primaryTrackId;
-        mVideoCapturers.put(trackId, sharedInfo);
+        mVideoCapturers.put(trackId, shareCapturer(primary, primaryTrackId));
 
         VideoTrack track = pcFactory.createVideoTrack(trackId, primary.videoSource);
         mediaStream.addTrack(track);

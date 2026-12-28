@@ -52,6 +52,11 @@ android {
         disable 'InvalidPackage'
     }
 
+    testOptions {
+        // android.util.Log and the like do nothing in unit tests.
+        unitTests.returnDefaultValues = true
+    }
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_1_8
         targetCompatibility JavaVersion.VERSION_1_8
