@@ -376,7 +376,33 @@ public class MethodCallHandlerImpl implements MethodCallHandler, StateProvider {
       audioDeviceModuleBuilder.setAudioAttributes(audioAttributes);
     }
 
+    // A refused microphone start must not abort the app on the next try
+    // (see MicStartRetry).
+    final JavaAudioDeviceModule[] createdModule = new JavaAudioDeviceModule[1];
+    audioDeviceModuleBuilder.setAudioRecordErrorCallback(new JavaAudioDeviceModule.AudioRecordErrorCallback() {
+      @Override
+      public void onWebRtcAudioRecordInitError(String errorMessage) {
+        Log.e(TAG, "microphone init error: " + errorMessage);
+      }
+
+      @Override
+      public void onWebRtcAudioRecordStartError(
+          JavaAudioDeviceModule.AudioRecordStartErrorCode errorCode, String errorMessage) {
+        Log.e(TAG, "microphone start error " + errorCode + ": " + errorMessage);
+        JavaAudioDeviceModule module = createdModule[0];
+        if (module != null && MicStartRetry.clear(module.audioInput)) {
+          Log.w(TAG, "microphone start failed: the next start tries again");
+        }
+      }
+
+      @Override
+      public void onWebRtcAudioRecordError(String errorMessage) {
+        Log.e(TAG, "microphone error: " + errorMessage);
+      }
+    });
+
     audioDeviceModule = audioDeviceModuleBuilder.createAudioDeviceModule();
+    createdModule[0] = audioDeviceModule;
 
     if(!bypassVoiceProcessing) {
        if(JavaAudioDeviceModule.isBuiltInNoiseSuppressorSupported()) {
