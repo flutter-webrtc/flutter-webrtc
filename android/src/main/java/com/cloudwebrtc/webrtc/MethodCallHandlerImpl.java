@@ -1507,6 +1507,11 @@ public class MethodCallHandlerImpl implements MethodCallHandler, StateProvider {
       conf.enableDscp = map.getBoolean("enableDscp");
     }
 
+    if (map.hasKey("enableImplicitRollback")
+            && map.getType("enableImplicitRollback") == ObjectType.Boolean) {
+      conf.enableImplicitRollback = map.getBoolean("enableImplicitRollback");
+    }
+
     // maxIPv6Networks
     if (map.hasKey("maxIPv6Networks")
             && map.getType("maxIPv6Networks") == ObjectType.Number) {
