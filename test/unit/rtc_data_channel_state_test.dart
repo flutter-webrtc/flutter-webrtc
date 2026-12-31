@@ -28,10 +28,13 @@ void main() {
 
   late RTCPeerConnectionNative pc;
   var createdId = 1;
+  var nativeCloses = 0;
 
   setUp(() {
     createdId = 1;
+    nativeCloses = 0;
     methodChannel.setMockMethodCallHandler((MethodCall methodCall) async {
+      if (methodCall.method == 'dataChannelClose') nativeCloses++;
       if (methodCall.method == 'createDataChannel') {
         return <String, dynamic>{
           'id': createdId,
@@ -203,5 +206,63 @@ void main() {
 
     expect(dataChannel.id, 5);
     expect(callbacks, [open]);
+  });
+
+  test('native closed followed by disposal reports closed only once', () async {
+    final channel = await createChannel();
+    final (callbacks, streams) = record(channel);
+    sendState(channel, 'open');
+    sendState(channel, 'closed');
+    sendMessage(channel, 'late');
+    await expectLater(
+        channel.send(RTCDataChannelMessage('late')), throwsException);
+    await channel.close();
+    expect(callbacks, [open, closed]);
+    expect(streams, [open, closed]);
+    expect(nativeCloses, 1);
+  });
+
+  for (final firstMessage in [false, true]) {
+    test('stream listener closes on open (message first = $firstMessage)',
+        () async {
+      final channel = await createChannel();
+      Future<void>? closingFuture;
+      channel.stateChangeStream.listen((state) {
+        if (state == open) closingFuture = channel.close();
+      });
+      final (callbacks, streams) = record(channel);
+      if (firstMessage) {
+        sendMessage(channel, 'first');
+      } else {
+        sendState(channel, 'open');
+      }
+      expect(closingFuture, isNotNull);
+      await closingFuture;
+      expect(callbacks, [open, closed]);
+      expect(streams, [open, closed]);
+      expect(nativeCloses, 1);
+    });
+  }
+
+  test('closing from a native closed callback still delivers closed', () async {
+    final channel = await createChannel();
+    final (_, streams) = record(channel);
+    var calls = 0;
+    channel.onDataChannelState = (_) {
+      calls++;
+      channel.close();
+    };
+    sendState(channel, 'closed');
+    await channel.close();
+    expect(calls, 1);
+    expect(streams, [closed]);
+    expect(nativeCloses, 1);
+  });
+
+  test('a throwing closed callback cannot prevent native cleanup', () async {
+    final channel = await createChannel();
+    channel.onDataChannelState = (_) => throw StateError('listener failed');
+    await expectLater(channel.close(), throwsStateError);
+    expect(nativeCloses, 1);
   });
 }
