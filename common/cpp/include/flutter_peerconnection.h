@@ -15,6 +15,8 @@ class FlutterPeerConnectionObserver : public RTCPeerConnectionObserver {
                                 const std::string& channel_name,
                                 std::string& peerConnectionId);
 
+  scoped_refptr<RTCPeerConnection> peerconnection() { return peerconnection_; }
+
   virtual void OnSignalingState(RTCSignalingState state) override;
   virtual void OnPeerConnectionState(RTCPeerConnectionState state) override;
   virtual void OnIceGatheringState(RTCIceGatheringState state) override;

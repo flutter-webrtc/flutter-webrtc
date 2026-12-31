@@ -200,4 +200,22 @@ void FlutterVideoRendererManager::VideoRendererDispose(
                 "VideoRendererDispose() texture not found!");
 }
 
+void FlutterVideoRendererManager::DisposeAllRenderers() {
+  for (auto& entry : renderers_) {
+    scoped_refptr<FlutterVideoRenderer> renderer = entry.second;
+    renderer->Dispose();
+#if defined(_WINDOWS)
+    // Same as in VideoRendererDispose(): keep the renderer alive until the
+    // engine has released the texture. If the engine shuts down before it runs
+    // the callback, the renderer leaks rather than being freed under the
+    // raster thread.
+    base_->textures_->UnregisterTexture(
+        entry.first, [renderer]() mutable { renderer = nullptr; });
+#else
+    base_->textures_->UnregisterTexture(entry.first);
+#endif
+  }
+  renderers_.clear();
+}
+
 }  // namespace flutter_webrtc_plugin

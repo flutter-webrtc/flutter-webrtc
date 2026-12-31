@@ -79,6 +79,10 @@ class FlutterVideoRendererManager {
   void VideoRendererDispose(int64_t texture_id,
                             std::unique_ptr<MethodResultProxy> result);
 
+  // Stops frame delivery to every renderer and releases its texture. For
+  // engine teardown, while the raster thread and the capture threads still run.
+  void DisposeAllRenderers();
+
  private:
   FlutterWebRTCBase* base_;
   std::map<int64_t, scoped_refptr<FlutterVideoRenderer>> renderers_;

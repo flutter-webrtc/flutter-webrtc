@@ -176,6 +176,9 @@ class FlutterWebRTCBase {
   std::map<std::string, std::shared_ptr<FlutterPeerConnectionObserver>>
       peerconnection_observers_;
   mutable std::mutex mutex_;
+  // Guarded by mutex_. Set when ~FlutterWebRTC() starts; incoming data
+  // channels are not registered after that.
+  bool shutting_down_ = false;
 
   void lock() { mutex_.lock(); }
   void unlock() { mutex_.unlock(); }
