@@ -605,7 +605,8 @@
     [eventChannel setStreamHandler:dataChannel];
     FlutterEventSink eventSink = peerConnection.eventSink;
     if (eventSink) {
-      postEvent(eventSink, @{
+      // Already on the main queue. Another hop could deliver open after close.
+      eventSink(@{
         @"event" : @"didOpenDataChannel",
         @"id" : dataChannelId,
         @"label" : dataChannel.label,

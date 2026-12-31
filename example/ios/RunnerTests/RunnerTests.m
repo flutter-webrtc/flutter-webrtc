@@ -2,7 +2,6 @@
 #import <UIKit/UIKit.h>
 #import <XCTest/XCTest.h>
 #import <objc/message.h>
-#import <objc/runtime.h>
 
 @interface RunnerTests : XCTestCase
 
@@ -335,7 +334,7 @@ static NSString* const kHost = @"candidate:1 1 udp 2130706431 127.0.0.1 50000 ty
 }
 
 - (void)drainMainQueue {
-  // The plugin posts an event from a block that is itself on the main queue.
+  // Also catch any event delivery deferred by a queued registration.
   for (int i = 0; i < 2; i++) {
     XCTestExpectation* drained = [self expectationWithDescription:@"main queue drained"];
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -390,6 +389,25 @@ static NSString* const kHost = @"candidate:1 1 udp 2130706431 127.0.0.1 50000 ty
   [self drainMainQueue];
   XCTAssertEqual(_channels.count, 1u);
   XCTAssertEqualObjects(registeredAtEvent, @[ @YES ]);
+}
+
+- (void)testDeliversOpenBeforeAQueuedClose {
+  __block BOOL closed = NO;
+  __block int events = 0;
+  [self setEventSink:^(NSDictionary* event) {
+    if ([event[@"event"] isEqual:@"didOpenDataChannel"]) {
+      XCTAssertFalse(closed);
+      events++;
+    }
+  }];
+  [self openChannelWhileMainIsBlocked];
+  dispatch_async(dispatch_get_main_queue(), ^{
+    [self invoke:@"peerConnectionClose" arguments:@{@"peerConnectionId" : self->_connectionId}];
+    closed = YES;
+  });
+  [self drainMainQueue];
+  XCTAssertTrue(closed);
+  XCTAssertEqual(events, 1);
 }
 
 - (void)verifyChannelIsDroppedAfter:(NSString*)method {
