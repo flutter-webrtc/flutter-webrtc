@@ -1,13 +1,14 @@
 package com.cloudwebrtc.webrtc.record;
 
 import androidx.annotation.Nullable;
-import android.util.Log;
 
 import com.cloudwebrtc.webrtc.utils.EglUtils;
 
 import org.webrtc.VideoTrack;
+import org.webrtc.audio.JavaAudioDeviceModule.SamplesReadyCallback;
 
 import java.io.File;
+import java.io.IOException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -18,6 +19,7 @@ public class MediaRecorderImpl {
     private final AudioSamplesInterceptor audioInterceptor;
     private VideoFileRenderer videoFileRenderer;
     private AudioFileRenderer audioFileRenderer;
+    private volatile SamplesReadyCallback audioSink;
     private boolean isRunning = false;
     private File recordFile;
 
@@ -29,29 +31,42 @@ public class MediaRecorderImpl {
     }
 
     public void startRecording(File file) throws Exception {
-        recordFile = file;
-        if (isRunning)
-            return;
-        isRunning = true;
-        // noinspection ResultOfMethodCallIgnored
-        file.getParentFile().mkdirs();
-        if (videoTrack != null) {
-            videoFileRenderer = new VideoFileRenderer(
-                    file.getAbsolutePath(),
-                    EglUtils.getRootEglBaseContext(),
-                    audioInterceptor != null);
-            videoTrack.addSink(videoFileRenderer);
-            if (audioInterceptor != null)
-                audioInterceptor.attachCallback(id, videoFileRenderer);
-        } else {
-            Log.d(TAG, "Video track is null - checking for audio-only recording");
-            if (audioInterceptor != null) {
-                // Audio-only recording implementation
-                audioFileRenderer = new AudioFileRenderer(file.getAbsolutePath());
-                audioInterceptor.attachCallback(id, audioFileRenderer);
-            } else {
-                throw new Exception("Both video track and audio interceptor are null - cannot record");
+        if (isRunning) return;
+        if (videoTrack == null && audioInterceptor == null) {
+            throw new IllegalStateException("No audio or video track to record");
+        }
+
+        // Attach before opening the file, starting render threads or registering a video sink.
+        // Ignore samples until the renderer is fully constructed.
+        if (audioInterceptor != null) {
+            audioInterceptor.attachCallback(id, samples -> {
+                SamplesReadyCallback sink = audioSink;
+                if (sink != null) sink.onWebRtcAudioRecordSamplesReady(samples);
+            });
+        }
+        try {
+            File parent = file.getParentFile();
+            if (parent != null && !parent.isDirectory() && !parent.mkdirs() && !parent.isDirectory()) {
+                throw new IOException("Cannot create recording directory: " + parent);
             }
+            if (videoTrack != null) {
+                videoFileRenderer = new VideoFileRenderer(
+                        file.getAbsolutePath(), EglUtils.getRootEglBaseContext(), audioInterceptor != null);
+                videoTrack.addSink(videoFileRenderer);
+                audioSink = videoFileRenderer;
+            } else {
+                audioFileRenderer = new AudioFileRenderer(file.getAbsolutePath());
+                audioSink = audioFileRenderer;
+            }
+            recordFile = file;
+            isRunning = true;
+        } catch (Exception error) {
+            if (audioInterceptor != null) audioInterceptor.detachCallback(id);
+            if (videoFileRenderer != null) {
+                videoFileRenderer.release();
+                videoFileRenderer = null;
+            }
+            throw error;
         }
     }
 
@@ -63,6 +78,7 @@ public class MediaRecorderImpl {
 
     public void stopRecording(Runnable onStopped) {
         isRunning = false;
+        audioSink = null;
         if (audioInterceptor != null)
             audioInterceptor.detachCallback(id);
         if (videoTrack != null && videoFileRenderer != null) {
@@ -84,7 +100,5 @@ public class MediaRecorderImpl {
             audioFileRenderer = null;
         }
     }
-
-    private static final String TAG = "MediaRecorderImpl";
 
 }

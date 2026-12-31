@@ -13,8 +13,7 @@ public class OutputAudioSamplesInterceptor extends AudioSamplesInterceptor {
 
     @Override
     public void attachCallback(Integer id, JavaAudioDeviceModule.SamplesReadyCallback callback) throws Exception {
-        if (callbacks.isEmpty())
-            WebRtcAudioTrackUtils.attachOutputCallback(this, audioDeviceModule);
+        WebRtcAudioTrackUtils.attachOutputCallback(this, audioDeviceModule);
         super.attachCallback(id, callback);
     }
 
