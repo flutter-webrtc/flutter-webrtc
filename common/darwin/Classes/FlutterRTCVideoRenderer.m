@@ -65,9 +65,9 @@
 - (void)dispose {
   [_eventChannel setStreamHandler:nil];
   _eventChannel = nil;
-  os_unfair_lock_lock(&_lock);
   [_registry unregisterTexture:_textureId];
   _textureId = -1;
+  os_unfair_lock_lock(&_lock);
   if (_pixelBufferRef) {
     CVBufferRelease(_pixelBufferRef);
     _pixelBufferRef = nil;
@@ -200,11 +200,9 @@
     os_unfair_lock_unlock(&_lock);
     return;
   }
-  if(!_frameAvailable && _pixelBufferRef) {
+  const bool shouldNotify = !_frameAvailable && _pixelBufferRef;
+  if (shouldNotify) {
     [self copyI420ToCVPixelBuffer:_pixelBufferRef withFrame:frame];
-    if(_textureId != -1) {
-      [_registry textureFrameAvailable:_textureId];
-    }
     _frameAvailable = true;
   }
   os_unfair_lock_unlock(&_lock);
@@ -213,6 +211,15 @@
   // queue, so the renderer may already have been disposed and freed by the
   // time it runs. The weak reference is then nil and must not be dereferenced.
   __weak FlutterRTCVideoRenderer* weakSelf = self;
+  if (shouldNotify) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+      FlutterRTCVideoRenderer* strongSelf = weakSelf;
+      if (strongSelf != nil && strongSelf.textureId != -1) {
+        [strongSelf.registry textureFrameAvailable:strongSelf.textureId];
+      }
+    });
+  }
+
   if (_renderSize.width != frame.width || _renderSize.height != frame.height) {
     dispatch_async(dispatch_get_main_queue(), ^{
       FlutterRTCVideoRenderer* strongSelf = weakSelf;
