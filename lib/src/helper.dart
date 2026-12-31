@@ -57,6 +57,10 @@ class Helper {
       enumerateDevices('audiooutput');
 
   /// For web implementation, make sure to pass the target deviceId
+  ///
+  /// On the web the new camera keeps the resolution, aspect ratio, frame rate
+  /// and resize mode constraints of [track]. If it cannot meet them, the
+  /// browser defaults are used.
   static Future<bool> switchCamera(MediaStreamTrack track,
       [String? deviceId, MediaStream? stream]) async {
     if (track.kind != 'video') {
@@ -78,6 +82,27 @@ class Helper {
       throw 'The provided deviceId is not available, make sure to retreive the deviceId from Helper.cammeras()';
     }
 
+    // Chrome rejects all of them when camera controls like zoom are included.
+    Map<String, dynamic> formatOnly(Map constraints) => {
+          for (var key in const [
+            'width',
+            'height',
+            'aspectRatio',
+            'frameRate',
+            'resizeMode'
+          ])
+            if (constraints.containsKey(key)) key: constraints[key],
+        };
+    var oldConstraints = track.getConstraints();
+    var constraints = {
+      ...formatOnly(oldConstraints),
+      if (oldConstraints['advanced'] is List)
+        'advanced': [
+          for (var set in oldConstraints['advanced']) formatOnly(set)
+        ],
+      'deviceId': deviceId,
+    };
+
     // stop only video tracks
     // so that we can recapture video track
     stream.getVideoTracks().forEach((track) {
@@ -92,6 +117,13 @@ class Helper {
 
     var newStream = await openCamera(mediaConstraints);
     var newCamTrack = newStream.getVideoTracks()[0];
+
+    try {
+      await newCamTrack.applyConstraints(constraints);
+    } catch (_) {
+      // The old track is already stopped, so a camera that cannot meet its
+      // constraints is used as opened.
+    }
 
     await stream.addTrack(newCamTrack, addToNative: true);
 
@@ -135,21 +167,25 @@ class Helper {
   /// Note: The usual practice in flutter web is to use deviceId as the
   /// `getUserMedia` parameter to get a new audio track and replace it with the
   ///  audio track in the original rtpsender.
+  /// On the web this throws an [UnsupportedError].
   static Future<void> selectAudioInput(String deviceId) =>
       NativeAudioManagement.selectAudioInput(deviceId);
 
   /// Enable or disable speakerphone
   /// for iOS/Android only
+  /// On the web this is a no-op that completes normally.
   static Future<void> setSpeakerphoneOn(bool enable) =>
       NativeAudioManagement.setSpeakerphoneOn(enable);
 
   /// Ensure audio session
   /// for iOS only
+  /// On the web this is a no-op that completes normally.
   static Future<void> ensureAudioSession() =>
       NativeAudioManagement.ensureAudioSession();
 
   /// Enable speakerphone, but use bluetooth if audio output device available
   /// for iOS/Android only
+  /// On the web this is a no-op that completes normally.
   static Future<void> setSpeakerphoneOnButPreferBluetooth() =>
       NativeAudioManagement.setSpeakerphoneOnButPreferBluetooth();
 

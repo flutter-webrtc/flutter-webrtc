@@ -2402,6 +2402,11 @@ static BOOL FlutterWebRTCRejectClosedPeerConnection(RTCPeerConnection* peerConne
     config.enableDscp = [enableDscp boolValue];
   }
 
+  if (json[@"enableImplicitRollback"] != nil &&
+      [json[@"enableImplicitRollback"] isKindOfClass:[NSNumber class]]) {
+    config.enableImplicitRollback = [json[@"enableImplicitRollback"] boolValue];
+  }
+
   if (json[@"rtcpMuxPolicy"] != nil && [json[@"rtcpMuxPolicy"] isKindOfClass:[NSString class]]) {
     NSString* rtcpMuxPolicy = json[@"rtcpMuxPolicy"];
     if ([rtcpMuxPolicy isEqualToString:@"negotiate"]) {
