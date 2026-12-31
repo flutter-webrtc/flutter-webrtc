@@ -97,6 +97,8 @@
 
     dataChannel.eventChannel = eventChannel;
     [eventChannel setStreamHandler:dataChannel];
+    // Setting the delegate does not report the state of a channel that is already open.
+    [self dataChannelDidChangeState:dataChannel];
 
     result(@{
       @"label" : label,

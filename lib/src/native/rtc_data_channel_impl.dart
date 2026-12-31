@@ -38,6 +38,9 @@ class RTCDataChannelNative extends RTCDataChannel {
 
   int? _dataChannelId;
   RTCDataChannelState? _state;
+  RTCDataChannelState _reportedState =
+      RTCDataChannelState.RTCDataChannelConnecting;
+  bool _emittingState = false;
   StreamSubscription<dynamic>? _eventSubscription;
   Completer<void>? _closeCompleter;
 
@@ -63,27 +66,47 @@ class RTCDataChannelNative extends RTCDataChannel {
   final _messageController =
       StreamController<RTCDataChannelMessage>.broadcast(sync: true);
 
+  // The native side also reports the current state when it registers its
+  // observer, which can repeat a real change or arrive after a later one.
+  void _reportState(RTCDataChannelState state) {
+    if (state.index <= _reportedState.index) return;
+    _state = _reportedState = state;
+    onDataChannelState?.call(state);
+    // The callback can synchronously close the channel before we add open.
+    if (_reportedState != state || _emittingState) return;
+
+    // A synchronous stream listener can also call close(). Finish delivering
+    // the current event to all listeners before sending the terminal state.
+    _emittingState = true;
+    try {
+      _stateChangeController.add(state);
+      if (_reportedState != state) {
+        _stateChangeController.add(_reportedState);
+      }
+    } finally {
+      _emittingState = false;
+    }
+  }
+
   /// RTCDataChannel event listener.
   void eventListener(dynamic event) {
-    // Nothing to report once the channel is closed. The controller guards
-    // below cover the other case, where the app's callback closes this channel
-    // or its peer connection while the event is being delivered.
-    if (isClosed) {
+    // Nothing to report once the channel is closed. The later checks cover the
+    // other case, where the app's callback closes this channel or its peer
+    // connection while the event is being delivered.
+    if (isClosed || _state == RTCDataChannelState.RTCDataChannelClosed) {
       return;
     }
     final Map<dynamic, dynamic> map = event;
     switch (map['event']) {
       case 'dataChannelStateChanged':
-        _dataChannelId = map['id'];
-        _state = rtcDataChannelStateForString(map['state']);
-        onDataChannelState?.call(_state!);
-
-        if (!_stateChangeController.isClosed) {
-          _stateChangeController.add(_state!);
-        }
+        if (map['id'] != -1) _dataChannelId = map['id'];
+        _reportState(rtcDataChannelStateForString(map['state']));
         break;
       case 'dataChannelReceiveMessage':
         _dataChannelId = map['id'];
+        // Only an open channel delivers messages.
+        _reportState(RTCDataChannelState.RTCDataChannelOpen);
+        if (isClosed) return;
 
         var type = _typeStringToMessageType[map['type']];
         dynamic data = map['data'];
@@ -137,7 +160,7 @@ class RTCDataChannelNative extends RTCDataChannel {
 
   @override
   Future<void> send(RTCDataChannelMessage message) async {
-    if (isClosed) {
+    if (isClosed || _state == RTCDataChannelState.RTCDataChannelClosed) {
       throw Exception('Can\'t send: The RTCDataChannel is closed');
     }
     await WebRTC.invokeMethod('dataChannelSend', <String, dynamic>{
@@ -160,18 +183,20 @@ class RTCDataChannelNative extends RTCDataChannel {
   }
 
   Future<void> _close() async {
-    _state = RTCDataChannelState.RTCDataChannelClosed;
-    onDataChannelState?.call(_state!);
-    if (!_stateChangeController.isClosed) {
-      _stateChangeController.add(_state!);
+    try {
+      _reportState(RTCDataChannelState.RTCDataChannelClosed);
+    } finally {
+      try {
+        await _eventSubscription?.cancel();
+      } finally {
+        // A paused listener must not delay native teardown.
+        unawaited(_stateChangeController.close());
+        unawaited(_messageController.close());
+        await WebRTC.invokeMethod('dataChannelClose', <String, dynamic>{
+          'peerConnectionId': _peerConnectionId,
+          'dataChannelId': _flutterId
+        });
+      }
     }
-    await _eventSubscription?.cancel();
-    // A paused listener must not delay native teardown.
-    unawaited(_stateChangeController.close());
-    unawaited(_messageController.close());
-    await WebRTC.invokeMethod('dataChannelClose', <String, dynamic>{
-      'peerConnectionId': _peerConnectionId,
-      'dataChannelId': _flutterId
-    });
   }
 }

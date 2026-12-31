@@ -812,3 +812,83 @@ static NSString* const kHost = @"candidate:1 1 udp 2130706431 127.0.0.1 50000 ty
 }
 
 @end
+
+@interface DataChannelStateTests : XCTestCase
+
+@end
+
+@implementation DataChannelStateTests
+
+static NSInteger readyStateOpenOnceDelegateIsSet(id channel, SEL _cmd) {
+  return [channel valueForKey:@"delegate"] ? 1 : 0;
+}
+
+- (NSObject<FlutterPlugin>*)registeredPlugin {
+  UIWindowScene* scene = (UIWindowScene*)UIApplication.sharedApplication.connectedScenes.anyObject;
+  UIViewController* controller = scene.windows.firstObject.rootViewController;
+  if (![controller isKindOfClass:[FlutterViewController class]]) {
+    return nil;
+  }
+  return (NSObject<FlutterPlugin>*)[(FlutterViewController*)controller
+      valuePublishedByPlugin:@"FlutterWebRTCPlugin"];
+}
+
+- (void)testReportsACreatedDataChannelThatIsAlreadyOpen {
+  self.continueAfterFailure = NO;
+  NSPredicate* registered = [NSPredicate predicateWithBlock:^BOOL(id test, NSDictionary* bindings) {
+    return [test registeredPlugin] != nil;
+  }];
+  [self waitForExpectations:@[ [[XCTNSPredicateExpectation alloc] initWithPredicate:registered
+                                                                             object:self] ]
+                    timeout:10];
+  NSObject<FlutterPlugin>* plugin = [self registeredPlugin];
+  XCTAssertNotNil(plugin);
+
+  id (^invoke)(NSString*, NSDictionary*) = ^(NSString* method, NSDictionary* arguments) {
+    __block id reply = nil;
+    [plugin handleMethodCall:[FlutterMethodCall methodCallWithMethodName:method arguments:arguments]
+                      result:^(id value) {
+                        reply = value;
+                      }];
+    return reply;
+  };
+  invoke(@"initialize", @{@"options" : @{}});
+  NSString* connection = invoke(@"createPeerConnection", @{
+    @"configuration" : @{@"iceServers" : @[]},
+    @"constraints" : @{}
+  })[@"peerConnectionId"];
+  XCTAssertNotNil(connection);
+
+  Method readyState = class_getInstanceMethod(NSClassFromString(@"RTCDataChannel"),
+                                              NSSelectorFromString(@"readyState"));
+  XCTAssert(readyState != NULL);
+  IMP original = method_setImplementation(readyState, (IMP)readyStateOpenOnceDelegateIsSet);
+  NSString* flutterId = invoke(@"createDataChannel", @{
+    @"peerConnectionId" : connection,
+    @"label" : @"data",
+    @"dataChannelDict" : @{}
+  })[@"flutterId"];
+  method_setImplementation(readyState, original);
+  XCTAssertNotNil(flutterId);
+
+  NSObject* peerConnection = [plugin valueForKey:@"peerConnections"][connection];
+  NSObject<FlutterStreamHandler>* channel = [peerConnection valueForKey:@"dataChannels"][flutterId];
+  XCTAssertNotNil(channel);
+  NSMutableArray<NSDictionary*>* events = [NSMutableArray new];
+  [channel onListenWithArguments:nil
+                       eventSink:^(id event) {
+                         [events addObject:event];
+                       }];
+  XCTestExpectation* drained = [self expectationWithDescription:@"main queue drained"];
+  dispatch_async(dispatch_get_main_queue(), ^{
+    [drained fulfill];
+  });
+  [self waitForExpectations:@[ drained ] timeout:10];
+  invoke(@"peerConnectionDispose", @{@"peerConnectionId" : connection});
+
+  XCTAssertEqual(events.count, 1, @"%@", events);
+  XCTAssertEqualObjects(events.firstObject[@"event"], @"dataChannelStateChanged");
+  XCTAssertEqualObjects(events.firstObject[@"state"], @"open");
+}
+
+@end

@@ -670,6 +670,8 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
     DataChannelObserver observer = new DataChannelObserver(messenger, id, dcId, dataChannel);
     dataChannelObservers.put(dcId, observer);
     dataChannel.registerObserver(observer);
+    // Registering does not report the state of a channel that is already open.
+    observer.onStateChange();
   }
 
   @Override
