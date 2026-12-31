@@ -64,7 +64,7 @@
   @synchronized(self) {
     self.eventSink = sink;
     for (id event in self.eventQueue) {
-      postEvent(sink, event);
+      FlutterWebRTCPostEvent(sink, event);
     }
     self.eventQueue = nil;
   }
@@ -168,7 +168,7 @@
   @synchronized(channel) {
     FlutterEventSink eventSink = channel.eventSink;
     if (eventSink) {
-      postEvent(eventSink, event);
+      FlutterWebRTCPostEvent(eventSink, event);
     } else {
       NSArray<id>* eventQueue = channel.eventQueue;
       channel.eventQueue = eventQueue ? [eventQueue arrayByAddingObject:event] : @[ event ];
