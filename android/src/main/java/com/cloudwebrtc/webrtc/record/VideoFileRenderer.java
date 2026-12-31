@@ -63,6 +63,8 @@ class VideoFileRenderer implements VideoSink, SamplesReadyCallback {
     private boolean encoderInitFailed = false;
 
     VideoFileRenderer(String outputFile, final EglBase.Context sharedContext, boolean withAudio) throws IOException {
+        // Opening the file can fail. Do it before starting worker threads.
+        mediaMuxer = new MediaMuxer(outputFile, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
         renderThread = new HandlerThread(TAG + "RenderThread");
         renderThread.start();
         renderThreadHandler = new Handler(renderThread.getLooper());
@@ -77,11 +79,6 @@ class VideoFileRenderer implements VideoSink, SamplesReadyCallback {
         bufferInfo = new MediaCodec.BufferInfo();
         this.sharedContext = sharedContext;
 
-        // Create a MediaMuxer.  We can't add the video track and start() the muxer here,
-        // because our MediaFormat doesn't have the Magic Goodies.  These can only be
-        // obtained from the encoder after it has started processing data.
-        mediaMuxer = new MediaMuxer(outputFile,
-                MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
 
         audioTrackIndex = withAudio ? -1 : 0;
     }
@@ -455,9 +452,9 @@ class VideoFileRenderer implements VideoSink, SamplesReadyCallback {
                 }
                 if (muxerStarted) {
                     mediaMuxer.stop();
-                    mediaMuxer.release();
                     muxerStarted = false;
                 }
+                mediaMuxer.release();
                 renderThread.quit();
             } finally {
                 latch.countDown();

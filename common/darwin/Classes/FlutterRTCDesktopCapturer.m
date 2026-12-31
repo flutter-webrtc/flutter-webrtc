@@ -106,7 +106,7 @@ NSArray<RTCDesktopSource*>* _captureSources;
       {
           'audio': false,
           'video": {
-              'deviceId':  {'exact': sourceId},
+              'deviceId':  {'exact': sourceId}, // or just sourceId
               'mandatory': {
                   'frameRate': 30.0
               },
@@ -120,18 +120,18 @@ NSArray<RTCDesktopSource*>* _captureSources;
   if ([videoConstraints isKindOfClass:[NSNumber class]] && [videoConstraints boolValue] == YES) {
     useDefaultScreen = YES;
   } else if ([videoConstraints isKindOfClass:[NSDictionary class]]) {
-    NSDictionary* deviceId = videoConstraints[@"deviceId"];
-    if (deviceId != nil && [deviceId isKindOfClass:[NSDictionary class]]) {
-      if (deviceId[@"exact"] != nil) {
-        sourceId = deviceId[@"exact"];
-        if (sourceId == nil) {
-          result(@{@"error" : @"No deviceId.exact found"});
-          return;
-        }
-      }
-    } else {
-      // fall back to default screen if no deviceId is specified
+    id deviceId = videoConstraints[@"deviceId"];
+    if (deviceId == nil || [deviceId isEqual:@""]) {
       useDefaultScreen = YES;
+    } else {
+      id requestedId = [deviceId isKindOfClass:[NSDictionary class]] ? deviceId[@"exact"] : deviceId;
+      if (![requestedId isKindOfClass:[NSString class]] || [requestedId length] == 0) {
+        result([FlutterError errorWithCode:@"getDisplayMediaFailed"
+                                   message:@"Expected a non-empty string for deviceId or deviceId.exact"
+                                   details:nil]);
+        return;
+      }
+      sourceId = requestedId;
     }
     id mandatory = videoConstraints[@"mandatory"];
     if (mandatory != nil && [mandatory isKindOfClass:[NSDictionary class]]) {
@@ -166,7 +166,9 @@ NSArray<RTCDesktopSource*>* _captureSources;
     }
     dispatch_async(dispatch_get_main_queue(), ^{
       if (source == nil) {
-        result(@{@"error" : [NSString stringWithFormat:@"No source found for id: %@", sourceId]});
+        result([FlutterError errorWithCode:@"getDisplayMediaFailed"
+                                   message:[NSString stringWithFormat:@"No source found for id: %@", sourceId]
+                                   details:nil]);
         return;
       }
       [self startDesktopCaptureOf:source

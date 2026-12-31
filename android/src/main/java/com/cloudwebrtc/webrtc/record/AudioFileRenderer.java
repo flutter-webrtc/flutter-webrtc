@@ -32,12 +32,11 @@ class AudioFileRenderer implements SamplesReadyCallback {
     private volatile boolean muxerStarted = false;
 
     AudioFileRenderer(String outputFile) throws IOException {
+        // Opening the file can fail. Do it before starting worker threads.
+        mediaMuxer = new MediaMuxer(outputFile, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
         audioThread = new HandlerThread(TAG + "AudioThread");
         audioThread.start();
         audioThreadHandler = new Handler(audioThread.getLooper());
-
-        // Create a MediaMuxer for audio-only recording
-        mediaMuxer = new MediaMuxer(outputFile, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
     }
 
     /**

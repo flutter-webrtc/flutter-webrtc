@@ -27,6 +27,11 @@ enum MicrophoneMuteMode {
 
 class NativeAudioManagement {
   static Future<void> selectAudioInput(String deviceId) async {
+    if (kIsWeb) {
+      throw UnsupportedError('selectAudioInput is not supported on the web, '
+          'pass the deviceId to getUserMedia instead');
+    }
+
     await WebRTC.invokeMethod(
       'selectAudioInput',
       <String, dynamic>{'deviceId': deviceId},
@@ -34,6 +39,8 @@ class NativeAudioManagement {
   }
 
   static Future<void> setSpeakerphoneOn(bool enable) async {
+    if (kIsWeb) return;
+
     await WebRTC.invokeMethod(
       'enableSpeakerphone',
       <String, dynamic>{'enable': enable},
@@ -41,10 +48,14 @@ class NativeAudioManagement {
   }
 
   static Future<void> ensureAudioSession() async {
+    if (kIsWeb) return;
+
     await WebRTC.invokeMethod('ensureAudioSession');
   }
 
   static Future<void> setSpeakerphoneOnButPreferBluetooth() async {
+    if (kIsWeb) return;
+
     await WebRTC.invokeMethod('enableSpeakerphoneButPreferBluetooth');
   }
 
