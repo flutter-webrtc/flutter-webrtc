@@ -12,8 +12,11 @@ import android.media.AudioTrack;
 
 import com.cloudwebrtc.webrtc.record.AudioChannel;
 import com.cloudwebrtc.webrtc.record.AudioTrackInterceptor;
+import com.cloudwebrtc.webrtc.record.MediaRecorderImpl;
+import com.cloudwebrtc.webrtc.record.OutputAudioSamplesInterceptor;
 
 import java.io.File;
+import java.io.IOException;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 
@@ -80,5 +83,53 @@ public class OutputAudioRecordingTest {
     Object intercepted = audioTrack.get(audioOutput);
     assertTrue(intercepted instanceof AudioTrackInterceptor);
     assertSame(playing, ((AudioTrackInterceptor) intercepted).originalTrack);
+  }
+
+  @Test
+  public void failedAttachmentLeavesTheRecorderAvailableForRetry() throws Exception {
+    OutputAudioSamplesInterceptor interceptor =
+        new OutputAudioSamplesInterceptor(getUserMedia.audioDeviceModule);
+    MediaRecorderImpl recorder = new MediaRecorderImpl(1, null, interceptor);
+    assertThrows(IllegalStateException.class, () -> recorder.startRecording(file));
+    assertFalse(file.getParentFile().exists());
+    assertNull(recorder.getRecordFile());
+
+    AudioTrack playing = new AudioTrack(AudioManager.STREAM_VOICE_CALL, 48000,
+        AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT, 960, AudioTrack.MODE_STREAM);
+    audioTrack.set(audioOutput, playing);
+    recorder.startRecording(file);
+    assertSame(file, recorder.getRecordFile());
+    assertTrue(audioTrack.get(audioOutput) instanceof AudioTrackInterceptor);
+  }
+
+  @Test
+  public void failureAfterAttachmentRestoresOutputTrack() throws Exception {
+    AudioTrack playing = new AudioTrack(AudioManager.STREAM_VOICE_CALL, 48000,
+        AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT, 960, AudioTrack.MODE_STREAM);
+    audioTrack.set(audioOutput, playing);
+    File invalid = new File(folder.newFile("not-a-directory"), "out.mp4");
+    assertThrows(IOException.class,
+        () -> getUserMedia.startRecordingToFile(invalid.getPath(), 1, null, AudioChannel.OUTPUT));
+    assertSame(playing, audioTrack.get(audioOutput));
+  }
+
+  @Test
+  public void secondRecorderChecksCurrentPlayoutWithoutDoubleWrapping() throws Exception {
+    AudioTrack playing = new AudioTrack(AudioManager.STREAM_VOICE_CALL, 48000,
+        AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT, 960, AudioTrack.MODE_STREAM);
+    audioTrack.set(audioOutput, playing);
+    OutputAudioSamplesInterceptor interceptor =
+        new OutputAudioSamplesInterceptor(getUserMedia.audioDeviceModule);
+    interceptor.attachCallback(1, samples -> {});
+    Object wrapper = audioTrack.get(audioOutput);
+    interceptor.attachCallback(2, samples -> {});
+    assertSame(wrapper, audioTrack.get(audioOutput));
+    audioTrack.set(audioOutput, null);
+    assertThrows(IllegalStateException.class, () -> interceptor.attachCallback(3, samples -> {}));
+    audioTrack.set(audioOutput, playing);
+    interceptor.attachCallback(3, samples -> {});
+    assertTrue(audioTrack.get(audioOutput) instanceof AudioTrackInterceptor);
+    for (int id = 1; id <= 3; id++) interceptor.detachCallback(id);
+    assertSame(playing, audioTrack.get(audioOutput));
   }
 }

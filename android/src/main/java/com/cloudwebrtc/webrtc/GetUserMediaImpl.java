@@ -73,7 +73,6 @@ import org.webrtc.VideoCapturer;
 import org.webrtc.VideoSource;
 import org.webrtc.VideoTrack;
 import org.webrtc.audio.JavaAudioDeviceModule;
-import org.webrtc.audio.WebRtcAudioTrackUtils;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -1133,7 +1132,6 @@ public class GetUserMediaImpl {
         if (audioChannel == AudioChannel.INPUT) {
             interceptor = inputSamplesInterceptor;
         } else if (audioChannel == AudioChannel.OUTPUT) {
-            WebRtcAudioTrackUtils.requireAudioTrack(audioDeviceModule);
             if (outputSamplesInterceptor == null) {
                 outputSamplesInterceptor = new OutputAudioSamplesInterceptor(audioDeviceModule);
             }

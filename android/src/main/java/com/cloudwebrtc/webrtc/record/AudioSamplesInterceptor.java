@@ -1,11 +1,9 @@
 package com.cloudwebrtc.webrtc.record;
 
-import android.annotation.SuppressLint;
-
 import org.webrtc.audio.JavaAudioDeviceModule.SamplesReadyCallback;
 import org.webrtc.audio.JavaAudioDeviceModule.AudioSamples;
 
-import java.util.HashMap;
+import java.util.concurrent.ConcurrentHashMap;
 
 /** JavaAudioDeviceModule allows attaching samples callback only on building
  *  We don't want to instantiate VideoFileRenderer and codecs at this step
@@ -13,8 +11,8 @@ import java.util.HashMap;
 @SuppressWarnings("WeakerAccess")
 public class AudioSamplesInterceptor implements SamplesReadyCallback {
 
-    @SuppressLint("UseSparseArrays")
-    protected final HashMap<Integer, SamplesReadyCallback> callbacks = new HashMap<>();
+    // Samples arrive on the audio thread while recorders attach and detach on the platform thread.
+    protected final ConcurrentHashMap<Integer, SamplesReadyCallback> callbacks = new ConcurrentHashMap<>();
 
     @Override
     public void onWebRtcAudioRecordSamplesReady(AudioSamples audioSamples) {
