@@ -9,6 +9,24 @@
 @property(nonatomic, strong, nonnull) NSString* flutterId;
 @property(nonatomic, strong, nullable) FlutterEventSink eventSink;
 @property(nonatomic, strong, nullable) FlutterEventChannel* eventChannel;
+
+/// Serial queue for this connection's blocking WebRTC calls, created on first
+/// use. Only read on the platform thread.
+@property(nonatomic, readonly, nonnull) dispatch_queue_t flutterOperationQueue;
+
+/// Runs `operation` on `flutterOperationQueue`, after everything queued for
+/// this connection before it, and hands it a result that is delivered on the
+/// main queue.
+///
+/// RTCPeerConnection's methods are proxied to WebRTC's signaling thread
+/// synchronously, so each one blocks its caller until that thread has done
+/// the work: setLocalDescription alone took about 250 ms at call start. On
+/// iOS the platform thread is also the UI thread, so these calls froze the
+/// app. On the connection's own serial queue they still run one at a time,
+/// in the order Dart made them (an ICE candidate cannot overtake the
+/// description it needs).
+- (void)flutterRunOperation:(void (^_Nonnull)(FlutterResult _Nonnull onMain))operation
+                     result:(nonnull FlutterResult)result;
 // Set when the plugin has closed this connection. A closed connection stays
 // registered until it is disposed so that its event channel handler can be
 // released at that point.
