@@ -15,22 +15,28 @@ class CameraEventsHandler implements CameraVideoCapturer.CameraEventsHandler {
         FREEZED
     }
     private final static String TAG = FlutterWebRTCPlugin.TAG;
-    private CameraState state = CameraState.NEW;
+    private volatile CameraState state = CameraState.NEW;
 
-    public void waitForCameraOpen() {
+    /**
+     * Waits for the camera's first frame. False if none will come: the camera couldn't be opened,
+     * or was lost first. Blocks, so not for the main thread.
+     */
+    public boolean waitForCameraOpen() {
         Log.d(TAG, "CameraEventsHandler.waitForCameraOpen");
-        while (state != CameraState.OPENED && state != CameraState.ERROR) {
+        while (state == CameraState.NEW || state == CameraState.OPENING) {
             try {
                 Thread.sleep(1);
             } catch (InterruptedException e) {
                 e.printStackTrace();
             }
         }
+        return state == CameraState.OPENED;
     }
 
     public void waitForCameraClosed() {
         Log.d(TAG, "CameraEventsHandler.waitForCameraClosed");
-        while (state != CameraState.CLOSED && state != CameraState.ERROR) {
+        while (state != CameraState.CLOSED && state != CameraState.ERROR
+                && state != CameraState.DISCONNECTED) {
             try {
                 Thread.sleep(1);
             } catch (InterruptedException e) {
