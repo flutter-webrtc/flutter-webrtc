@@ -179,3 +179,106 @@ static NSString* const kHost = @"candidate:1 1 udp 2130706431 127.0.0.1 50000 ty
 }
 
 @end
+
+@interface ImplicitRollbackTests : XCTestCase
+
+@end
+
+@implementation ImplicitRollbackTests {
+  NSMutableArray<NSString*>* _connections;
+  NSObject<FlutterPlugin>* _plugin;
+}
+
+- (NSObject<FlutterPlugin>*)registeredPlugin {
+  UIWindowScene* scene = (UIWindowScene*)UIApplication.sharedApplication.connectedScenes.anyObject;
+  UIViewController* controller = scene.windows.firstObject.rootViewController;
+  if (![controller isKindOfClass:[FlutterViewController class]]) {
+    return nil;
+  }
+  return (NSObject<FlutterPlugin>*)[(FlutterViewController*)controller
+      valuePublishedByPlugin:@"FlutterWebRTCPlugin"];
+}
+
+- (id)invoke:(NSString*)method arguments:(NSDictionary*)arguments {
+  XCTestExpectation* replied = [self expectationWithDescription:method];
+  __block id reply = nil;
+  [_plugin handleMethodCall:[FlutterMethodCall methodCallWithMethodName:method arguments:arguments]
+                     result:^(id value) {
+                       reply = value;
+                       [replied fulfill];
+                     }];
+  [self waitForExpectations:@[ replied ] timeout:10];
+  return reply;
+}
+
+- (id)setDescription:(NSString*)method
+         description:(NSDictionary*)description
+                  on:(NSString*)connection {
+  return [self invoke:method
+            arguments:@{@"peerConnectionId" : connection, @"description" : description}];
+}
+
+- (NSString*)createConnection:(NSDictionary*)configuration {
+  NSString* connection =
+      [self invoke:@"createPeerConnection"
+          arguments:@{@"configuration" : configuration, @"constraints" : @{}}][@"peerConnectionId"];
+  [_connections addObject:connection];
+  [self invoke:@"createDataChannel"
+      arguments:@{@"peerConnectionId" : connection, @"label" : @"t", @"dataChannelDict" : @{}}];
+  return connection;
+}
+
+- (NSDictionary*)applyLocalOffer:(NSString*)connection {
+  NSDictionary* offer = [self invoke:@"createOffer"
+                           arguments:@{@"peerConnectionId" : connection, @"constraints" : @{}}];
+  XCTAssertNil([self setDescription:@"setLocalDescription" description:offer on:connection]);
+  return offer;
+}
+
+- (void)setUp {
+  self.continueAfterFailure = NO;
+  _connections = [NSMutableArray new];
+  NSPredicate* registered = [NSPredicate predicateWithBlock:^BOOL(id test, NSDictionary* bindings) {
+    return [test registeredPlugin] != nil;
+  }];
+  [self waitForExpectations:@[ [[XCTNSPredicateExpectation alloc] initWithPredicate:registered
+                                                                             object:self] ]
+                    timeout:10];
+  _plugin = [self registeredPlugin];
+  XCTAssertNotNil(_plugin);
+  [self invoke:@"initialize" arguments:@{@"options" : @{}}];
+}
+
+- (void)tearDown {
+  for (NSString* connection in _connections) {
+    [self invoke:@"peerConnectionDispose" arguments:@{@"peerConnectionId" : connection}];
+  }
+}
+
+- (void)testRollsBackTheLocalOffer {
+  NSString* polite =
+      [self createConnection:@{@"iceServers" : @[], @"enableImplicitRollback" : @YES}];
+  NSString* impolite = [self createConnection:@{@"iceServers" : @[]}];
+  [self applyLocalOffer:polite];
+  NSDictionary* offer = [self applyLocalOffer:impolite];
+
+  XCTAssertNil([self setDescription:@"setRemoteDescription" description:offer on:polite]);
+  NSDictionary* answer = [self invoke:@"createAnswer"
+                            arguments:@{@"peerConnectionId" : polite, @"constraints" : @{}}];
+  XCTAssertTrue([answer isKindOfClass:[NSDictionary class]]);
+  XCTAssertNil([self setDescription:@"setLocalDescription" description:answer on:polite]);
+  XCTAssertNil([self setDescription:@"setRemoteDescription" description:answer on:impolite]);
+}
+
+- (void)testKeepsTheLocalOfferByDefault {
+  NSString* polite = [self createConnection:@{@"iceServers" : @[]}];
+  NSString* impolite = [self createConnection:@{@"iceServers" : @[]}];
+  [self applyLocalOffer:polite];
+  NSDictionary* offer = [self applyLocalOffer:impolite];
+
+  FlutterError* error = [self setDescription:@"setRemoteDescription" description:offer on:polite];
+  XCTAssertTrue([error isKindOfClass:[FlutterError class]]);
+  XCTAssertEqualObjects(error.code, @"SetRemoteDescriptionFailed");
+}
+
+@end
