@@ -23,6 +23,43 @@ public class LocalVideoTrack extends LocalTrack implements VideoProcessor {
          * @return The processed video frame, or {@code frame} itself.
          */
         public abstract VideoFrame onFrame(VideoFrame frame);
+
+        // The callbacks below tell a processor why frames start and stop
+        // arriving. They may run on any thread and must not block. A processor
+        // only receives the events that happen while it is added.
+
+        /**
+         * The capturer started, or with {@code success} false, an attempt to
+         * open it failed. Opening a camera is retried, so a failed attempt can
+         * be followed by a successful one.
+         */
+        default void onCapturerStarted(boolean success) {}
+
+        /**
+         * The capturer stopped, so no more frames arrive unless it is started
+         * again.
+         */
+        default void onCapturerStopped() {}
+
+        /**
+         * The camera failed. It could not be opened, or it stopped with an
+         * error. A camera that fails while being switched to reports this
+         * without a call to {@link #onCapturerStopped()}.
+         */
+        default void onCameraError(String errorDescription) {}
+
+        /**
+         * The camera was disconnected, for example because another app took it.
+         * As with {@link #onCameraError}, {@link #onCapturerStopped()} is not
+         * guaranteed.
+         */
+        default void onCameraDisconnected() {}
+
+        /**
+         * The track was disposed. If another track shares its camera, frames
+         * can still arrive after this.
+         */
+        default void onTrackDisposed() {}
     }
 
     public LocalVideoTrack(VideoTrack videoTrack) {
@@ -43,6 +80,34 @@ public class LocalVideoTrack extends LocalTrack implements VideoProcessor {
         }
     }
 
+    private interface ProcessorEvent {
+        void send(ExternalVideoFrameProcessing processor);
+    }
+
+    // Sends to a copy of the list, so a processor can remove itself while it
+    // handles the event.
+    private void notifyProcessors(ProcessorEvent event) {
+        List<ExternalVideoFrameProcessing> current;
+        synchronized (processors) {
+            current = new ArrayList<>(processors);
+        }
+        for (ExternalVideoFrameProcessing processor : current) {
+            event.send(processor);
+        }
+    }
+
+    public void onCameraError(String errorDescription) {
+        notifyProcessors(processor -> processor.onCameraError(errorDescription));
+    }
+
+    public void onCameraDisconnected() {
+        notifyProcessors(ExternalVideoFrameProcessing::onCameraDisconnected);
+    }
+
+    public void onTrackDisposed() {
+        notifyProcessors(ExternalVideoFrameProcessing::onTrackDisposed);
+    }
+
     private VideoSink sink = null;
 
     @Override
@@ -51,10 +116,14 @@ public class LocalVideoTrack extends LocalTrack implements VideoProcessor {
     }
 
     @Override
-    public void onCapturerStarted(boolean b) {}
+    public void onCapturerStarted(boolean success) {
+        notifyProcessors(processor -> processor.onCapturerStarted(success));
+    }
 
     @Override
-    public void onCapturerStopped() {}
+    public void onCapturerStopped() {
+        notifyProcessors(ExternalVideoFrameProcessing::onCapturerStopped);
+    }
 
     @Override
     public void onFrameCaptured(VideoFrame videoFrame) {

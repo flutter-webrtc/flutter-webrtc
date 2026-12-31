@@ -886,6 +886,7 @@ public class GetUserMediaImpl {
 
         LocalVideoTrack localVideoTrack = new LocalVideoTrack(track);
         videoSource.setVideoProcessor(localVideoTrack);
+        cameraEventsHandler.setVideoTrack(localVideoTrack);
 
         stateProvider.putLocalTrack(track.id(),localVideoTrack);
 
