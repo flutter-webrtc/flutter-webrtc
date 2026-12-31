@@ -40,6 +40,7 @@ import org.webrtc.PeerConnection;
 import org.webrtc.Priority;
 import org.webrtc.RTCStats;
 import org.webrtc.RTCStatsReport;
+import org.webrtc.RtcError;
 import org.webrtc.RtpCapabilities;
 import org.webrtc.RtpParameters;
 import org.webrtc.RtpReceiver;
@@ -731,7 +732,7 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
     return RtpTransceiver.RtpTransceiverDirection.INACTIVE;
   }
 
-  private MediaStreamTrack.MediaType stringToMediaType(String mediaType) {
+  private static MediaStreamTrack.MediaType stringToMediaType(String mediaType) {
     MediaStreamTrack.MediaType type = MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO;
     if (mediaType.equals("audio"))
       type = MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO;
@@ -1164,41 +1165,47 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
     result.success(null);
   }
 
+  static RtpCapabilities.CodecCapability toCodecCapability(Map<String, Object> codec) {
+    RtpCapabilities.CodecCapability codecCapability = new RtpCapabilities.CodecCapability();
+    String mimeType = (String) codec.get("mimeType");
+    List<String> mimeTypeParts = Arrays.asList(mimeType.split("/"));
+    codecCapability.name = mimeTypeParts.get(1);
+    codecCapability.kind = stringToMediaType(mimeTypeParts.get(0));
+    codecCapability.mimeType = mimeType;
+    codecCapability.clockRate = (int) codec.get("clockRate");
+    if (codec.get("channels") != null) {
+      codecCapability.numChannels = (int) codec.get("channels");
+    }
+    codecCapability.parameters = new HashMap<>();
+    String sdpFmtpLine = (String) codec.get("sdpFmtpLine");
+    if (sdpFmtpLine != null && !sdpFmtpLine.isEmpty()) {
+      for (String parameter : sdpFmtpLine.split(";")) {
+        if (parameter.contains("=")) {
+          List<String> parameterParts = Arrays.asList(parameter.split("="));
+          codecCapability.parameters.put(parameterParts.get(0), parameterParts.get(1));
+        } else {
+          codecCapability.parameters.put("", parameter);
+        }
+      }
+    }
+    return codecCapability;
+  }
+
   public void rtpTransceiverSetCodecPreferences(String transceiverId, List<Map<String, Object>> codecs, Result result) {
       RtpTransceiver transceiver = getRtpTransceiverById(transceiverId);
       if (transceiver == null) {
           resultError("rtpTransceiverSetCodecPreferences", "transceiver is null", result);
           return;
       }
-      List<RtpCapabilities.CodecCapability> preferedCodecs = new ArrayList<>();
-      for(Map<String, Object> codec : codecs) {
-            RtpCapabilities.CodecCapability codecCapability = new RtpCapabilities.CodecCapability();
-            String mimeType = (String) codec.get("mimeType");
-            List<String> mimeTypeParts = Arrays.asList(mimeType.split("/"));
-            codecCapability.name = mimeTypeParts.get(1);
-            codecCapability.kind = stringToMediaType(mimeTypeParts.get(0));
-            codecCapability.mimeType = mimeType;
-            codecCapability.clockRate = (int) codec.get("clockRate");
-            if(codec.get("numChannels") != null)
-                codecCapability.numChannels = (int) codec.get("numChannels");
-            if(codec.get("sdpFmtpLine") != null && codec.get("sdpFmtpLine") != "") {
-                String sdpFmtpLine = (String) codec.get("sdpFmtpLine");
-                codecCapability.parameters = new HashMap<>();
-                String[] parameters = sdpFmtpLine.split(";");
-                for(String parameter : parameters) {
-                    if(parameter.contains("=")) {
-                        List<String> parameterParts = Arrays.asList(parameter.split("="));
-                        codecCapability.parameters.put(parameterParts.get(0), parameterParts.get(1));
-                    } else {
-                        codecCapability.parameters.put("", parameter);
-                    }
-                }
-            } else {
-                codecCapability.parameters = new HashMap<>();
-            }
-            preferedCodecs.add(codecCapability);
+    List<RtpCapabilities.CodecCapability> preferedCodecs = new ArrayList<>();
+    for (Map<String, Object> codec : codecs) {
+      preferedCodecs.add(toCodecCapability(codec));
     }
-    transceiver.setCodecPreferences(preferedCodecs);
+    RtcError error = transceiver.setCodecPreferences(preferedCodecs);
+    if (error.isError()) {
+      resultError("rtpTransceiverSetCodecPreferences", error.error().getMessage(), result);
+      return;
+    }
     result.success(null);
   }
 
