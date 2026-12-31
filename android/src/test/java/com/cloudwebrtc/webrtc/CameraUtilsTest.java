@@ -66,6 +66,7 @@ public class CameraUtilsTest {
     cameraUtils.setFocusMode(new MethodCall("mediaStreamTrackSetFocusMode", arguments), new AnyThreadResult(result));
 
     assertTrue(arguments.readKeys.contains("focusMode"));
+    assertEquals(Arrays.asList("error setFocusMode"), result.replies);
   }
 
   @Test

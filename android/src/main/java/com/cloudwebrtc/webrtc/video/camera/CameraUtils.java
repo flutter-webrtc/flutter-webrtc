@@ -30,6 +30,7 @@ import org.webrtc.CameraEnumerationAndroid;
 
 import java.lang.reflect.Field;
 import java.util.List;
+import java.util.WeakHashMap;
 
 import io.flutter.embedding.engine.systemchannels.PlatformChannel;
 import io.flutter.plugin.common.MethodCall;
@@ -55,123 +56,166 @@ public class CameraUtils {
     // this.deviceOrientationManager.start();
   }
 
+  // Camera controls run on the platform thread. Keep settings local to each
+  // capture session so switching cameras never reuses another lens's controls.
+  private final WeakHashMap<CameraCaptureSession, CaptureRequest> lastRequests =
+      new WeakHashMap<>();
+
+  private static <T> void copyControl(CaptureRequest previous, CaptureRequest.Builder next,
+                                      CaptureRequest.Key<T> key) {
+    T value = previous.get(key);
+    if (value != null) next.set(key, value);
+  }
+
+  private CaptureRequest.Builder newRequest(CameraDevice device, CameraCaptureSession session)
+      throws CameraAccessException {
+    CaptureRequest.Builder next = device.createCaptureRequest(CameraDevice.TEMPLATE_RECORD);
+    CaptureRequest previous = lastRequests.get(session);
+    if (previous != null) {
+      copyControl(previous, next, CaptureRequest.CONTROL_AF_MODE);
+      copyControl(previous, next, CaptureRequest.CONTROL_AF_REGIONS);
+      copyControl(previous, next, CaptureRequest.CONTROL_AE_LOCK);
+      copyControl(previous, next, CaptureRequest.CONTROL_AE_REGIONS);
+      copyControl(previous, next, CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE);
+      copyControl(previous, next, CaptureRequest.SCALER_CROP_REGION);
+      copyControl(previous, next, CaptureRequest.FLASH_MODE);
+    }
+    return next;
+  }
+
+  private void repeat(CameraCaptureSession session, CaptureRequest.Builder builder, Handler handler)
+      throws CameraAccessException {
+    CaptureRequest request = builder.build();
+    session.setRepeatingRequest(request, null, handler);
+    lastRequests.put(session, request);
+  }
+
   public void setFocusMode(MethodCall call, AnyThreadResult result) {
+    setMode(call, result, true);
+  }
+
+  public void setExposureMode(MethodCall call, AnyThreadResult result) {
+    setMode(call, result, false);
+  }
+
+  private void setMode(MethodCall call, AnyThreadResult result, boolean focus) {
+    String method = focus ? "setFocusMode" : "setExposureMode";
     String trackId = call.argument("trackId");
-    String mode = call.argument("focusMode");
+    String mode = call.argument(focus ? "focusMode" : "exposureMode");
+    if (!"auto".equals(mode) && !"locked".equals(mode)) {
+      resultError(method, "Unsupported mode: " + mode, result);
+      return;
+    }
     VideoCapturerInfo info = getUserMediaImpl.getCapturerInfo(trackId);
     if (info == null) {
-      resultError("setFocusMode", "Video capturer not found for id: " + trackId, result);
+      resultError(method, "Video capturer not found for id: " + trackId, result);
       return;
     }
-
-    if (info.capturer instanceof Camera2Capturer) {
-      CameraCaptureSession captureSession;
-      CameraDevice cameraDevice;
-      CameraEnumerationAndroid.CaptureFormat captureFormat;
-      int fpsUnitFactor;
-      Surface surface;
-      Handler cameraThreadHandler;
-      CameraManager manager;
-
-      try {
-        Object session =
-                getPrivateProperty(
-                        Camera2Capturer.class.getSuperclass(), info.capturer, "currentSession");
-        manager =
-                (CameraManager)
-                        getPrivateProperty(Camera2Capturer.class, info.capturer, "cameraManager");
-        captureSession =
-                (CameraCaptureSession)
-                        getPrivateProperty(session.getClass(), session, "captureSession");
-        cameraDevice =
-                (CameraDevice) getPrivateProperty(session.getClass(), session, "cameraDevice");
-        captureFormat =
-                (CameraEnumerationAndroid.CaptureFormat) getPrivateProperty(session.getClass(), session, "captureFormat");
-        fpsUnitFactor = (int) getPrivateProperty(session.getClass(), session, "fpsUnitFactor");
-        surface = (Surface) getPrivateProperty(session.getClass(), session, "surface");
-        cameraThreadHandler =
-                (Handler) getPrivateProperty(session.getClass(), session, "cameraThreadHandler");
-      } catch (NoSuchFieldWithNameException e) {
-        // Most likely the upstream Camera2Capturer class have changed
-        resultError("setFocusMode", "[FocusMode] Failed to get `" + e.fieldName + "` from `" + e.className + "`", result);
+    boolean locked = "locked".equals(mode);
+    try {
+      if (info.capturer instanceof Camera2Capturer) {
+        setCamera2Mode((Camera2Capturer) info.capturer, focus, locked);
+      } else if (info.capturer instanceof Camera1Capturer) {
+        Object session = getPrivateProperty(
+            Camera1Capturer.class.getSuperclass(), info.capturer, "currentSession");
+        if (session == null) throw new IllegalStateException("Camera session is not ready");
+        Camera camera = (Camera) getPrivateProperty(session.getClass(), session, "camera");
+        setCamera1Mode(camera, focus, locked);
+      } else {
+        resultError(method, "Video capturer not compatible", result);
         return;
       }
-
-      try {
-        final CaptureRequest.Builder captureRequestBuilder =
-                cameraDevice.createCaptureRequest(CameraDevice.TEMPLATE_RECORD);
-        switch (mode) {
-          case "locked":
-            // When locking the auto-focus the camera device should do a one-time focus and afterwards
-            // set the auto-focus to idle. This is accomplished by setting the CONTROL_AF_MODE to
-            // CONTROL_AF_MODE_AUTO.
-            captureRequestBuilder.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_AUTO);
-            break;
-          case "auto":
-            captureRequestBuilder.set(
-                    CaptureRequest.CONTROL_AF_MODE,
-                    CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO);
-            break;
-          default:
-            break;
-        }
-
-        captureRequestBuilder.set(
-                CaptureRequest.FLASH_MODE,
-                isTorchOn ? CaptureRequest.FLASH_MODE_TORCH : CaptureRequest.FLASH_MODE_OFF);
-
-        captureRequestBuilder.set(
-                CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE,
-                new Range<>(
-                        captureFormat.framerate.min / fpsUnitFactor,
-                        captureFormat.framerate.max / fpsUnitFactor));
-
-        //captureRequestBuilder.set(CaptureRequest.CONTROL_AE_LOCK, false);
-        captureRequestBuilder.addTarget(surface);
-        captureSession.setRepeatingRequest(
-                captureRequestBuilder.build(), null, cameraThreadHandler);
-      } catch (CameraAccessException e) {
-        // Should never happen since we are already accessing the camera
-        throw new RuntimeException(e);
-      }
-
-
-      result.success(null);
+    } catch (NoSuchFieldWithNameException | CameraAccessException | RuntimeException e) {
+      resultError(method, e.toString(), result);
       return;
     }
+    result.success(null);
+  }
 
-    if (info.capturer instanceof Camera1Capturer) {
-      Camera camera;
-      try {
-        Object session =
-                getPrivateProperty(
-                        Camera1Capturer.class.getSuperclass(), info.capturer, "currentSession");
-        camera = (Camera) getPrivateProperty(session.getClass(), session, "camera");
-      } catch (NoSuchFieldWithNameException e) {
-        // Most likely the upstream Camera1Capturer class have changed
-        resultError("setFocusMode", "[FocusMode] Failed to get `" + e.fieldName + "` from `" + e.className + "`", result);
-        return;
+  static String camera1FocusMode(List<String> modes, boolean locked) {
+    if (modes != null) {
+      if (locked && modes.contains(Camera.Parameters.FOCUS_MODE_AUTO)) {
+        return Camera.Parameters.FOCUS_MODE_AUTO;
       }
-
-      Camera.Parameters params = camera.getParameters();
-      params.setFlashMode(
-              isTorchOn ? Camera.Parameters.FLASH_MODE_TORCH : Camera.Parameters.FLASH_MODE_OFF);
-      if(!params.getSupportedFocusModes().isEmpty()) {
-        switch (mode) {
-          case "locked":
-            params.setFocusMode(Camera.Parameters.FOCUS_MODE_FIXED);
-            break;
-          case "auto":
-            params.setFocusMode(Camera.Parameters.FOCUS_MODE_AUTO);
-            break;
-          default:
-            break;
-        }
-        result.success(null);
-        return;
+      if (modes.contains(Camera.Parameters.FOCUS_MODE_CONTINUOUS_VIDEO)) {
+        return Camera.Parameters.FOCUS_MODE_CONTINUOUS_VIDEO;
+      }
+      if (modes.contains(Camera.Parameters.FOCUS_MODE_CONTINUOUS_PICTURE)) {
+        return Camera.Parameters.FOCUS_MODE_CONTINUOUS_PICTURE;
       }
     }
-    resultError("setFocusMode", "[FocusMode] Video capturer not compatible", result);
+    throw new IllegalArgumentException("Camera does not support the requested focus mode");
+  }
+
+  private static void setCamera1Mode(Camera camera, boolean focus, boolean locked) {
+    Camera.Parameters params = camera.getParameters();
+    if (focus) {
+      String mode = camera1FocusMode(params.getSupportedFocusModes(), locked);
+      camera.cancelAutoFocus();
+      params.setFocusMode(mode);
+      camera.setParameters(params);
+      if (locked) camera.autoFocus(null);
+    } else if (params.isAutoExposureLockSupported()) {
+      params.setAutoExposureLock(locked);
+      camera.setParameters(params);
+    } else if (locked) {
+      throw new IllegalArgumentException("Camera does not support exposure lock");
+    }
+  }
+
+  static int camera2FocusMode(int[] modes, boolean locked) {
+    if (modes != null) {
+      int continuous = CaptureRequest.CONTROL_AF_MODE_OFF;
+      for (int mode : modes) {
+        if (locked && mode == CaptureRequest.CONTROL_AF_MODE_AUTO) return mode;
+        if (mode == CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO ||
+            (mode == CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE &&
+             continuous == CaptureRequest.CONTROL_AF_MODE_OFF)) {
+          continuous = mode;
+        }
+      }
+      if (continuous != CaptureRequest.CONTROL_AF_MODE_OFF) return continuous;
+    }
+    throw new IllegalArgumentException("Camera does not support the requested focus mode");
+  }
+
+  private void setCamera2Mode(Camera2Capturer capturer, boolean focus, boolean locked)
+      throws NoSuchFieldWithNameException, CameraAccessException {
+    Object session = getPrivateProperty(Camera2Capturer.class.getSuperclass(), capturer, "currentSession");
+    if (session == null) throw new IllegalStateException("Camera session is not ready");
+    Class<?> type = session.getClass();
+    CameraManager manager = (CameraManager) getPrivateProperty(
+        Camera2Capturer.class, capturer, "cameraManager");
+    CameraCaptureSession capture = (CameraCaptureSession) getPrivateProperty(type, session, "captureSession");
+    CameraDevice device = (CameraDevice) getPrivateProperty(type, session, "cameraDevice");
+    Handler handler = (Handler) getPrivateProperty(type, session, "cameraThreadHandler");
+    Surface surface = (Surface) getPrivateProperty(type, session, "surface");
+    CameraEnumerationAndroid.CaptureFormat format = (CameraEnumerationAndroid.CaptureFormat)
+        getPrivateProperty(type, session, "captureFormat");
+    int factor = (int) getPrivateProperty(type, session, "fpsUnitFactor");
+    CameraCharacteristics characteristics = manager.getCameraCharacteristics(device.getId());
+    CaptureRequest.Builder builder = newRequest(device, capture);
+    if (focus) {
+      int[] modes = characteristics.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES);
+      builder.set(CaptureRequest.CONTROL_AF_MODE, camera2FocusMode(modes, locked));
+    } else {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+          !Boolean.TRUE.equals(characteristics.get(CameraCharacteristics.CONTROL_AE_LOCK_AVAILABLE))) {
+        if (locked) throw new IllegalArgumentException("Camera does not support exposure lock");
+        return;
+      }
+      builder.set(CaptureRequest.CONTROL_AE_LOCK, locked);
+    }
+    builder.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE,
+        new Range<>(format.framerate.min / factor, format.framerate.max / factor));
+    builder.addTarget(surface);
+    repeat(capture, builder, handler);
+    if (focus) {
+      // An AF trigger belongs to a single frame, never to the repeating request.
+      builder.set(CaptureRequest.CONTROL_AF_TRIGGER, locked
+          ? CaptureRequest.CONTROL_AF_TRIGGER_START : CaptureRequest.CONTROL_AF_TRIGGER_CANCEL);
+      capture.capture(builder.build(), null, handler);
+    }
   }
 
   public void setFocusPoint(MethodCall call, Point focusPoint, AnyThreadResult result) {
@@ -219,7 +263,7 @@ public class CameraUtils {
       try {
         final CameraCharacteristics cameraCharacteristics = manager.getCameraCharacteristics(cameraDevice.getId());
         final CaptureRequest.Builder captureRequestBuilder =
-                cameraDevice.createCaptureRequest(CameraDevice.TEMPLATE_RECORD);
+                newRequest(cameraDevice, captureSession);
         MeteringRectangle focusRectangle = null;
         Size cameraBoundaries = CameraRegionUtils.getCameraBoundaries(cameraCharacteristics, captureRequestBuilder);
         PlatformChannel.DeviceOrientation orientation = deviceOrientationManager.getLastUIOrientation();
@@ -230,8 +274,7 @@ public class CameraUtils {
                 CaptureRequest.CONTROL_AF_REGIONS,
                 captureRequestBuilder == null ? null : new MeteringRectangle[] {focusRectangle});
         captureRequestBuilder.addTarget(surface);
-        captureSession.setRepeatingRequest(
-                captureRequestBuilder.build(), null, cameraThreadHandler);
+        repeat(captureSession, captureRequestBuilder, cameraThreadHandler);
       } catch (CameraAccessException e) {
         // Should never happen since we are already accessing the camera
         throw new RuntimeException(e);
@@ -264,128 +307,6 @@ public class CameraUtils {
       return;
     }
     resultError("setFocusPoint", "[setFocusPoint] Video capturer not compatible", result);
-  }
-
-  public void setExposureMode(MethodCall call, AnyThreadResult result) {
-    String trackId = call.argument("trackId");
-    String mode = call.argument("exposureMode");
-    VideoCapturerInfo info = getUserMediaImpl.getCapturerInfo(trackId);
-    if (info == null) {
-      resultError("setExposureMode", "Video capturer not found for id: " + trackId, result);
-      return;
-    }
-
-    if (info.capturer instanceof Camera2Capturer) {
-      CameraCaptureSession captureSession;
-      CameraDevice cameraDevice;
-      CameraEnumerationAndroid.CaptureFormat captureFormat;
-      int fpsUnitFactor;
-      Surface surface;
-      Handler cameraThreadHandler;
-      CameraManager manager;
-
-      try {
-        Object session =
-                getPrivateProperty(
-                        Camera2Capturer.class.getSuperclass(), info.capturer, "currentSession");
-        manager =
-                (CameraManager)
-                        getPrivateProperty(Camera2Capturer.class, info.capturer, "cameraManager");
-        captureSession =
-                (CameraCaptureSession)
-                        getPrivateProperty(session.getClass(), session, "captureSession");
-        cameraDevice =
-                (CameraDevice) getPrivateProperty(session.getClass(), session, "cameraDevice");
-        captureFormat =
-                (CameraEnumerationAndroid.CaptureFormat) getPrivateProperty(session.getClass(), session, "captureFormat");
-        fpsUnitFactor = (int) getPrivateProperty(session.getClass(), session, "fpsUnitFactor");
-        surface = (Surface) getPrivateProperty(session.getClass(), session, "surface");
-        cameraThreadHandler =
-                (Handler) getPrivateProperty(session.getClass(), session, "cameraThreadHandler");
-      } catch (NoSuchFieldWithNameException e) {
-        // Most likely the upstream Camera2Capturer class have changed
-        resultError("setExposureMode", "[setExposureMode] Failed to get `" + e.fieldName + "` from `" + e.className + "`", result);
-        return;
-      }
-
-      try {
-        final CameraCharacteristics cameraCharacteristics = manager.getCameraCharacteristics(cameraDevice.getId());
-        final CaptureRequest.Builder captureRequestBuilder =
-                cameraDevice.createCaptureRequest(CameraDevice.TEMPLATE_RECORD);
-        switch (mode) {
-          case "locked":
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
-                    && !cameraCharacteristics.get(CameraCharacteristics.CONTROL_AE_LOCK_AVAILABLE)) {
-              resultError("setExposureMode", "[setExposureMode] Camera does not support exposure lock", result);
-              return;
-            }
-            captureRequestBuilder.set(CaptureRequest.CONTROL_AE_LOCK, true);
-            break;
-          case "auto":
-            captureRequestBuilder.set(CaptureRequest.CONTROL_AE_LOCK, false);
-            break;
-          default:
-            break;
-        }
-
-        captureRequestBuilder.set(
-                CaptureRequest.FLASH_MODE,
-                isTorchOn ? CaptureRequest.FLASH_MODE_TORCH : CaptureRequest.FLASH_MODE_OFF);
-
-        captureRequestBuilder.set(
-                CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE,
-                new Range<>(
-                        captureFormat.framerate.min / fpsUnitFactor,
-                        captureFormat.framerate.max / fpsUnitFactor));
-
-        captureRequestBuilder.addTarget(surface);
-        captureSession.setRepeatingRequest(
-                captureRequestBuilder.build(), null, cameraThreadHandler);
-      } catch (CameraAccessException e) {
-        // Should never happen since we are already accessing the camera
-        throw new RuntimeException(e);
-      }
-
-      result.success(null);
-      return;
-    }
-
-    if (info.capturer instanceof Camera1Capturer) {
-      Camera camera;
-      try {
-        Object session =
-                getPrivateProperty(
-                        Camera1Capturer.class.getSuperclass(), info.capturer, "currentSession");
-        camera = (Camera) getPrivateProperty(session.getClass(), session, "camera");
-      } catch (NoSuchFieldWithNameException e) {
-        // Most likely the upstream Camera1Capturer class have changed
-        resultError("setExposureMode", "[setExposureMode] Failed to get `" + e.fieldName + "` from `" + e.className + "`", result);
-        return;
-      }
-
-      Camera.Parameters params = camera.getParameters();
-      switch (mode) {
-        case "locked":
-          if (!params.isAutoExposureLockSupported()) {
-            resultError("setExposureMode", "[setExposureMode] Camera does not support exposure lock", result);
-            return;
-          }
-          params.setAutoExposureLock(true);
-          break;
-        case "auto":
-          if (params.isAutoExposureLockSupported()) {
-            params.setAutoExposureLock(false);
-          }
-          break;
-        default:
-          break;
-      }
-      camera.setParameters(params);
-
-      result.success(null);
-      return;
-    }
-    resultError("setExposureMode", "[setExposureMode] Video capturer not compatible", result);
   }
 
   public void setExposurePoint(MethodCall call,Point exposurePoint,  AnyThreadResult result) {
@@ -433,7 +354,7 @@ public class CameraUtils {
       try {
         final CameraCharacteristics cameraCharacteristics = manager.getCameraCharacteristics(cameraDevice.getId());
         final CaptureRequest.Builder captureRequestBuilder =
-                cameraDevice.createCaptureRequest(CameraDevice.TEMPLATE_RECORD);
+                newRequest(cameraDevice, captureSession);
 
         if(CameraRegionUtils.getControlMaxRegionsAutoExposure(cameraCharacteristics) <= 0) {
           resultError("setExposurePoint", "[setExposurePoint] Camera does not support auto exposure", result);
@@ -454,8 +375,7 @@ public class CameraUtils {
         }
 
         captureRequestBuilder.addTarget(surface);
-        captureSession.setRepeatingRequest(
-                captureRequestBuilder.build(), null, cameraThreadHandler);
+        repeat(captureSession, captureRequestBuilder, cameraThreadHandler);
       } catch (CameraAccessException e) {
         // Should never happen since we are already accessing the camera
         throw new RuntimeException(e);
@@ -598,7 +518,7 @@ public class CameraUtils {
 
       try {
         final CaptureRequest.Builder captureRequestBuilder =
-                cameraDevice.createCaptureRequest(CameraDevice.TEMPLATE_RECORD);
+                newRequest(cameraDevice, captureSession);
 
         final CameraCharacteristics cameraCharacteristics = manager.getCameraCharacteristics(cameraDevice.getId());
         final Rect rect = cameraCharacteristics.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE);
@@ -616,19 +536,14 @@ public class CameraUtils {
         }
 
         captureRequestBuilder.set(
-                CaptureRequest.FLASH_MODE,
-                isTorchOn ? CaptureRequest.FLASH_MODE_TORCH : CaptureRequest.FLASH_MODE_OFF);
-        captureRequestBuilder.set(
                 CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE,
                 new Range<>(
                         captureFormat.framerate.min / fpsUnitFactor,
                         captureFormat.framerate.max / fpsUnitFactor));
         captureRequestBuilder.set(
                 CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON);
-        captureRequestBuilder.set(CaptureRequest.CONTROL_AE_LOCK, false);
         captureRequestBuilder.addTarget(surface);
-        captureSession.setRepeatingRequest(
-                captureRequestBuilder.build(), null, cameraThreadHandler);
+        repeat(captureSession, captureRequestBuilder, cameraThreadHandler);
       } catch (CameraAccessException e) {
         // Should never happen since we are already accessing the camera
         throw new RuntimeException(e);
@@ -707,7 +622,7 @@ public class CameraUtils {
 
       try {
         final CaptureRequest.Builder captureRequestBuilder =
-                cameraDevice.createCaptureRequest(CameraDevice.TEMPLATE_RECORD);
+                newRequest(cameraDevice, captureSession);
         captureRequestBuilder.set(
                 CaptureRequest.FLASH_MODE,
                 torch ? CaptureRequest.FLASH_MODE_TORCH : CaptureRequest.FLASH_MODE_OFF);
@@ -718,10 +633,8 @@ public class CameraUtils {
                         captureFormat.framerate.max / fpsUnitFactor));
         captureRequestBuilder.set(
                 CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON);
-        captureRequestBuilder.set(CaptureRequest.CONTROL_AE_LOCK, false);
         captureRequestBuilder.addTarget(surface);
-        captureSession.setRepeatingRequest(
-                captureRequestBuilder.build(), null, cameraThreadHandler);
+        repeat(captureSession, captureRequestBuilder, cameraThreadHandler);
       } catch (CameraAccessException e) {
         // Should never happen since we are already accessing the camera
         throw new RuntimeException(e);
