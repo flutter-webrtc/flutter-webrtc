@@ -371,7 +371,7 @@ static BOOL FlutterWebRTCRejectClosedPeerConnection(RTCPeerConnection* peerConne
     }
     peerConnection.eventSink = nil;
   }
-  _eventSink = nil;
+  self.eventSink = nil;
 
   @synchronized([FlutterWebRTCPlugin class]) {
     [instancesByMessenger removeObjectForKey:_messenger];
@@ -392,14 +392,14 @@ static BOOL FlutterWebRTCRejectClosedPeerConnection(RTCPeerConnection* peerConne
 
 #pragma clang diagnostic ignored "-Wobjc-protocol-method-implementation"
 - (FlutterError* _Nullable)onCancelWithArguments:(id _Nullable)arguments {
-  _eventSink = nil;
+  self.eventSink = nil;
   return nil;
 }
 
 #pragma clang diagnostic ignored "-Wobjc-protocol-method-implementation"
 - (FlutterError* _Nullable)onListenWithArguments:(id _Nullable)arguments
                                        eventSink:(nonnull FlutterEventSink)sink {
-  _eventSink = sink;
+  self.eventSink = sink;
 #if TARGET_OS_IPHONE
   _reportedAudioDevices = [self currentAudioDevices];
 #endif
@@ -418,12 +418,20 @@ static BOOL FlutterWebRTCRejectClosedPeerConnection(RTCPeerConnection* peerConne
 }
 
 - (void)reportDeviceChange:(BOOL)always {
+  FlutterEventSink sink = self.eventSink;
+  if (!sink) {
+    return;
+  }
   NSArray<NSSet<NSString*>*>* devices = [self currentAudioDevices];
   if (!always && [devices isEqual:_reportedAudioDevices]) {
     return;
   }
   _reportedAudioDevices = devices;
-  postEvent(self.eventSink, @{@"event" : @"onDeviceChange"});
+  dispatch_async(dispatch_get_main_queue(), ^{
+    if (self.eventSink == sink) {
+      sink(@{@"event" : @"onDeviceChange"});
+    }
+  });
 }
 #endif
 
@@ -432,7 +440,8 @@ static BOOL FlutterWebRTCRejectClosedPeerConnection(RTCPeerConnection* peerConne
   NSDictionary* interuptionDict = notification.userInfo;
   NSInteger routeChangeReason =
       [[interuptionDict valueForKey:AVAudioSessionRouteChangeReasonKey] integerValue];
-  if (self.eventSink &&
+  FlutterEventSink sink = self.eventSink;
+  if (sink &&
       (routeChangeReason == AVAudioSessionRouteChangeReasonNewDeviceAvailable ||
        routeChangeReason == AVAudioSessionRouteChangeReasonOldDeviceUnavailable ||
        routeChangeReason == AVAudioSessionRouteChangeReasonCategoryChange ||
@@ -441,7 +450,10 @@ static BOOL FlutterWebRTCRejectClosedPeerConnection(RTCPeerConnection* peerConne
         routeChangeReason == AVAudioSessionRouteChangeReasonNewDeviceAvailable ||
         routeChangeReason == AVAudioSessionRouteChangeReasonOldDeviceUnavailable;
     dispatch_async(dispatch_get_main_queue(), ^{
-      [self reportDeviceChange:pluggedOrUnplugged];
+      // Do not apply an old route change to a replacement subscription.
+      if (self.eventSink == sink) {
+        [self reportDeviceChange:pluggedOrUnplugged];
+      }
     });
   }
 #endif

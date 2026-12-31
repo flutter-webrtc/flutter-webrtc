@@ -288,6 +288,24 @@ typedef NS_ENUM(NSInteger, RouteNotifications) {
                  0);
 }
 
+- (void)testCancelDropsAPendingSpeakerEvent {
+  [self stubRouteWithOutput:@"Receiver"];
+  [self startListening];
+  [self enableSpeaker:YES];
+  [_plugin onCancelWithArguments:nil];
+  [self drainMainQueue];
+  XCTAssertEqual(_events, 0);
+}
+
+- (void)testQueuedPlugNotificationDoesNotReachANewListener {
+  [self startListening];
+  [self post:AVAudioSessionRouteChangeReasonNewDeviceAvailable];
+  [_plugin onCancelWithArguments:nil];
+  [self startListening];
+  [self drainMainQueue];
+  XCTAssertEqual(_events, 0);
+}
+
 - (void)testReportsEveryDevicePluggedInOrOut {
   [self stubRouteWithOutput:@"Speaker"];
   [self startListening];
