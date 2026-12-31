@@ -36,7 +36,7 @@ class GetDisplayMediaDeviceIdTests: XCTestCase {
     restore.append { method_setImplementation(method, original) }
   }
 
-  private func capture(_ video: [String: Any]) throws -> String {
+  private func capture(_ video: [String: Any]) throws -> Any? {
     let type = try XCTUnwrap(NSClassFromString("FlutterWebRTCPlugin") as? NSObject.Type)
     let lookup: Lookup = { _, id in id == "2" ? ListedScreen() : nil }
     let start: Start = { _, source, id, _, _, _, _, _, _, result in
@@ -58,23 +58,35 @@ class GetDisplayMediaDeviceIdTests: XCTestCase {
       replied.fulfill()
     }
     wait(for: [replied], timeout: 5)
-    return (reply as? String) ?? (reply as? [String: String])?["error"] ?? "\(reply ?? "nil")"
+    return reply
   }
 
   func testStringDeviceIdSelectsTheSource() throws {
-    XCTAssertEqual(try capture(["deviceId": "2"]), "source 2")
+    XCTAssertEqual(try capture(["deviceId": "2"]) as? String, "source 2")
   }
 
   func testUnknownStringDeviceIdIsAnError() throws {
-    XCTAssertEqual(try capture(["deviceId": "999"]), "No source found for id: 999")
+    let error = try XCTUnwrap(try capture(["deviceId": "999"]) as? FlutterError)
+    XCTAssertEqual(error.code, "getDisplayMediaFailed")
+    XCTAssertEqual(error.message, "No source found for id: 999")
+  }
+
+  func testInvalidExactDeviceIdIsAnError() throws {
+    let error = try XCTUnwrap(try capture(["deviceId": ["exact": 2]]) as? FlutterError)
+    XCTAssertEqual(error.code, "getDisplayMediaFailed")
+  }
+
+  func testInvalidDeviceIdDoesNotSelectTheDefaultScreen() throws {
+    let error = try XCTUnwrap(try capture(["deviceId": 2]) as? FlutterError)
+    XCTAssertEqual(error.code, "getDisplayMediaFailed")
   }
 
   func testExactDeviceIdSelectsTheSource() throws {
-    XCTAssertEqual(try capture(["deviceId": ["exact": "2"]]), "source 2")
+    XCTAssertEqual(try capture(["deviceId": ["exact": "2"]]) as? String, "source 2")
   }
 
   func testMissingOrEmptyDeviceIdSelectsTheDefaultScreen() throws {
-    XCTAssertEqual(try capture([:]), "default screen")
-    XCTAssertEqual(try capture(["deviceId": ""]), "default screen")
+    XCTAssertEqual(try capture([:]) as? String, "default screen")
+    XCTAssertEqual(try capture(["deviceId": ""]) as? String, "default screen")
   }
 }
