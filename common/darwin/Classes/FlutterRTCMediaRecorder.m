@@ -72,12 +72,18 @@
     [self.assetWriter addInput:self.writerInput];
     if (_audioWriter != nil) {
         [self.assetWriter addInput:_audioWriter];
+        // The sink owns this block and self owns the sink, so capture self weakly.
+        __weak typeof(self) weakSelf = self;
         _audioSink.bufferCallback = ^(CMSampleBufferRef buffer){
-            if (self->_audioWriter.readyForMoreMediaData) {
-                if ([self->_audioWriter appendSampleBuffer:buffer])
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            if (strongSelf == nil) {
+                return;
+            }
+            if (strongSelf->_audioWriter.readyForMoreMediaData) {
+                if ([strongSelf->_audioWriter appendSampleBuffer:buffer])
                     NSLog(@"Audio frame appended");
                 else
-                    NSLog(@"Audioframe not appended %@", self.assetWriter.error);
+                    NSLog(@"Audioframe not appended %@", strongSelf.assetWriter.error);
             }
         };
     }

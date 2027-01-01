@@ -2,6 +2,17 @@
 #import "AudioUtils.h"
 #import <AVFoundation/AVFoundation.h>
 
+// AVAudioSessionCategoryOptionAllowBluetooth was renamed to
+// AVAudioSessionCategoryOptionAllowBluetoothHFP in the iOS 26 SDK (Xcode 26) and the old
+// name is deprecated there. Both constants have the same value (0x4) and the same runtime
+// availability, so pick the name by the SDK we are compiling against; older SDKs do not
+// declare the new name.
+#if defined(__IPHONE_26_0) && __IPHONE_OS_VERSION_MAX_ALLOWED >= __IPHONE_26_0
+#define FLUTTER_WEBRTC_OPTION_ALLOW_BLUETOOTH_HFP AVAudioSessionCategoryOptionAllowBluetoothHFP
+#else
+#define FLUTTER_WEBRTC_OPTION_ALLOW_BLUETOOTH_HFP AVAudioSessionCategoryOptionAllowBluetooth
+#endif
+
 @implementation AudioUtils
 
 + (void)ensureAudioSessionWithRecording:(BOOL)recording {
@@ -23,7 +34,7 @@
           session.category != AVAudioSessionCategoryMultiRoute) {
         config.category = AVAudioSessionCategoryPlayAndRecord;
         config.categoryOptions =
-            AVAudioSessionCategoryOptionAllowBluetooth |
+            FLUTTER_WEBRTC_OPTION_ALLOW_BLUETOOTH_HFP |
             AVAudioSessionCategoryOptionAllowBluetoothA2DP |
             AVAudioSessionCategoryOptionAllowAirPlay;
         success = [session setCategory:config.category withOptions:config.categoryOptions error:&error];
@@ -83,7 +94,7 @@
     BOOL success = [session setCategory:config.category
                             withOptions:AVAudioSessionCategoryOptionAllowAirPlay |
                                         AVAudioSessionCategoryOptionAllowBluetoothA2DP |
-                                        AVAudioSessionCategoryOptionAllowBluetooth
+                                        FLUTTER_WEBRTC_OPTION_ALLOW_BLUETOOTH_HFP
                                   error:&error];
 
     success = [session.session overrideOutputAudioPort:kAudioSessionOverrideAudioRoute_None
@@ -96,7 +107,7 @@
                             withOptions:AVAudioSessionCategoryOptionDefaultToSpeaker |
                                         AVAudioSessionCategoryOptionAllowAirPlay |
                                         AVAudioSessionCategoryOptionAllowBluetoothA2DP |
-                                        AVAudioSessionCategoryOptionAllowBluetooth
+                                        FLUTTER_WEBRTC_OPTION_ALLOW_BLUETOOTH_HFP
                                   error:&error];
 
     success = [session overrideOutputAudioPort:AVAudioSessionPortOverrideSpeaker
@@ -116,7 +127,7 @@
   BOOL success = [session setCategory:config.category
                           withOptions:AVAudioSessionCategoryOptionAllowAirPlay |
                                       AVAudioSessionCategoryOptionAllowBluetoothA2DP |
-                                      AVAudioSessionCategoryOptionAllowBluetooth |
+                                      FLUTTER_WEBRTC_OPTION_ALLOW_BLUETOOTH_HFP |
                                       AVAudioSessionCategoryOptionDefaultToSpeaker
                                 error:&error];
 
@@ -206,7 +217,7 @@
       } else if([@"duckOthers" isEqualToString:option]) {
         config.categoryOptions |= AVAudioSessionCategoryOptionDuckOthers;
       } else if([@"allowBluetooth" isEqualToString:option]) {
-        config.categoryOptions |= AVAudioSessionCategoryOptionAllowBluetooth;
+        config.categoryOptions |= FLUTTER_WEBRTC_OPTION_ALLOW_BLUETOOTH_HFP;
       } else if([@"allowBluetoothA2DP" isEqualToString:option]) {
         config.categoryOptions |= AVAudioSessionCategoryOptionAllowBluetoothA2DP;
       } else if([@"allowAirPlay" isEqualToString:option]) {

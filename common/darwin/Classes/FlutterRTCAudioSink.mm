@@ -27,18 +27,24 @@
 
 void RTCAudioSinkCallback (void *object, const void *audio_data, int bits_per_sample, int sample_rate, size_t number_of_channels, size_t number_of_frames)
 {
+    // WebRTC reports these as size_t/int, Core Audio stores them as UInt32. The values are
+    // small (a few channels, ~10 ms of frames per callback), far below UINT32_MAX, so the
+    // narrowing is lossless; make it explicit.
+    const UInt32 bytesPerSample = static_cast<UInt32>(bits_per_sample / 8);
+    const UInt32 channels = static_cast<UInt32>(number_of_channels);
+    const UInt32 frames = static_cast<UInt32>(number_of_frames);
     AudioBufferList audioBufferList;
     AudioBuffer audioBuffer;
     audioBuffer.mData = (void*) audio_data;
-    audioBuffer.mDataByteSize = bits_per_sample / 8 * number_of_channels * number_of_frames;
-    audioBuffer.mNumberChannels = number_of_channels;
+    audioBuffer.mDataByteSize = bytesPerSample * channels * frames;
+    audioBuffer.mNumberChannels = channels;
     audioBufferList.mNumberBuffers = 1;
     audioBufferList.mBuffers[0] = audioBuffer;
     AudioStreamBasicDescription audioDescription;
-    audioDescription.mBytesPerFrame = bits_per_sample / 8 * number_of_channels;
+    audioDescription.mBytesPerFrame = bytesPerSample * channels;
     audioDescription.mBitsPerChannel = bits_per_sample;
-    audioDescription.mBytesPerPacket = bits_per_sample / 8 * number_of_channels;
-    audioDescription.mChannelsPerFrame = number_of_channels;
+    audioDescription.mBytesPerPacket = bytesPerSample * channels;
+    audioDescription.mChannelsPerFrame = channels;
     audioDescription.mFormatID = kAudioFormatLinearPCM;
     audioDescription.mFormatFlags = kAudioFormatFlagIsSignedInteger | kAudioFormatFlagsNativeEndian | kAudioFormatFlagIsPacked;
     audioDescription.mFramesPerPacket = 1;
