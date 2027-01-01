@@ -33,12 +33,18 @@ void FlutterWebRTC::HandleMethodCall(
       RTCLoggingSeverity severity = str2LogSeverity(severityStr);
       initLoggerCallback(severity);
     }
-    // The field trials `enableWARP`, `zeroPlayoutDelay` and `enableFlexFec`
-    // turn on are read when the peer connection factory is created, so the
-    // factory is built here rather than in the constructor.
-    EnsureWebRTCInitialized(findBoolean(options, "enableWARP"),
-                            findBoolean(options, "zeroPlayoutDelay"),
-                            findBoolean(options, "enableFlexFec"));
+    // The field trials `enableWARP`, `zeroPlayoutDelay`, `enableFlexFec` and
+    // `fieldTrials` turn on are read when the peer connection factory is
+    // created, so the factory is built here rather than in the constructor.
+    std::string error =
+        EnsureWebRTCInitialized(findBoolean(options, "enableWARP"),
+                                findBoolean(options, "zeroPlayoutDelay"),
+                                findBoolean(options, "enableFlexFec"),
+                                findString(options, "fieldTrials"));
+    if (!error.empty()) {
+      result->Error("initialize", error);
+      return;
+    }
     result->Success();
     return;
   }

@@ -4,6 +4,7 @@
 #include "flutter_peerconnection.h"
 
 #include <algorithm>
+#include <map>
 #include <vector>
 
 #include "helper.h"
@@ -47,14 +48,61 @@ FlutterWebRTCBase::~FlutterWebRTCBase() {
   }
 }
 
-void FlutterWebRTCBase::EnsureWebRTCInitialized(bool enable_warp,
-                                                bool zero_playout_delay,
-                                                bool enable_flexfec) {
-  if (webrtc_initialized_) {
-    return;
+// Appends the "Name/Value/" pairs of the `fieldTrials` initialize() option to
+// `field_trials`. A trial that is already set to the same value is kept once.
+// libwebrtc rejects a string that sets one trial to two values, so that, like a
+// malformed string, is an error. Returns the error, or an empty string.
+static std::string AppendFieldTrials(
+    std::vector<libwebrtc::string>& field_trials,
+    const std::string& extra) {
+  if (extra.empty()) {
+    return std::string();
   }
-  webrtc_initialized_ = true;
-  warp_enabled_ = enable_warp;
+  std::vector<std::string> parts;
+  size_t start = 0;
+  while (start < extra.size()) {
+    size_t end = extra.find('/', start);
+    if (end == std::string::npos) {
+      end = extra.size();
+    }
+    parts.push_back(extra.substr(start, end - start));
+    start = end + 1;
+  }
+  bool malformed = parts.size() % 2 != 0;
+  for (const std::string& part : parts) {
+    malformed = malformed || part.empty();
+  }
+  if (malformed) {
+    return "malformed fieldTrials: " + extra;
+  }
+  std::map<std::string, std::string> values;
+  for (const libwebrtc::string& trial : field_trials) {
+    std::string entry = trial.std_string();
+    size_t slash = entry.find('/');
+    size_t end = entry.find('/', slash + 1);
+    values[entry.substr(0, slash)] = entry.substr(slash + 1, end - slash - 1);
+  }
+  for (size_t i = 0; i < parts.size(); i += 2) {
+    auto it = values.find(parts[i]);
+    if (it == values.end()) {
+      values[parts[i]] = parts[i + 1];
+      field_trials.push_back(FieldTrial(parts[i], parts[i + 1]));
+    } else if (it->second != parts[i + 1]) {
+      return "fieldTrials gives " + parts[i] + " the value " + parts[i + 1] +
+             ", but it is already set to " + it->second;
+    }
+  }
+  return std::string();
+}
+
+std::string FlutterWebRTCBase::EnsureWebRTCInitialized(
+    bool enable_warp,
+    bool zero_playout_delay,
+    bool enable_flexfec,
+    const std::string& extra_field_trials) {
+  if (webrtc_initialized_) {
+    return std::string();
+  }
 
   // WARP (WebRTC Abridged Roundtrip Protocol, draft-uberti-tsvwg-warp) is
   // opted into through the `enableWARP` initialize() option. The part of it
@@ -79,7 +127,13 @@ void FlutterWebRTCBase::EnsureWebRTCInitialized(bool enable_warp,
     field_trials.push_back(
         EnabledFieldTrial(kRTCFieldTrialFlexFec03AdvertisedKey));
   }
+  std::string error = AppendFieldTrials(field_trials, extra_field_trials);
+  if (!error.empty()) {
+    return error;
+  }
 
+  webrtc_initialized_ = true;
+  warp_enabled_ = enable_warp;
   if (field_trials.empty()) {
     LibWebRTC::Initialize();
   } else {
@@ -99,6 +153,7 @@ void FlutterWebRTCBase::EnsureWebRTCInitialized(bool enable_warp,
     info[EncodableValue("event")] = "onDeviceChange";
     event_channel()->Success(EncodableValue(info), false);
   });
+  return std::string();
 }
 
 EventChannelProxy* FlutterWebRTCBase::event_channel() {
