@@ -295,27 +295,6 @@ std::string getFacingMode(const EncodableMap& mediaConstraints) {
              : "";
 }
 
-EncodableValue getConstrainInt(const EncodableMap& constraints,
-                               const std::string& key) {
-  EncodableValue value;
-  auto it = constraints.find(EncodableValue(key));
-  if (it != constraints.end()) {
-    if (TypeIs<int>(it->second)) {
-      return it->second;
-    }
-
-    if (TypeIs<EncodableMap>(it->second)) {
-      EncodableMap innerMap = GetValue<EncodableMap>(it->second);
-      auto it2 = innerMap.find(EncodableValue("ideal"));
-      if (it2 != innerMap.end() && TypeIs<int>(it2->second)) {
-        return it2->second;
-      }
-    }
-  }
-
-  return EncodableValue();
-}
-
 void FlutterMediaStream::GetUserVideo(const EncodableMap& constraints,
                                       scoped_refptr<RTCMediaStream> stream,
                                       EncodableMap& params) {

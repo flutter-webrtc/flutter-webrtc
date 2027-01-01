@@ -605,8 +605,19 @@ void FlutterScreenCapture::GetDisplayMedia(
     return;
   }
 
+  RTCDesktopCapturerOptions options;
+  options.show_cursor = show_cursor;
+  // Like browsers, frames are scaled down to fit the width and height asked for
+  if (EncodableValue width = getConstrainInt(video, "width");
+      TypeIs<int>(width)) {
+    options.max_width = GetValue<int>(width);
+  }
+  if (EncodableValue height = getConstrainInt(video, "height");
+      TypeIs<int>(height)) {
+    options.max_height = GetValue<int>(height);
+  }
   scoped_refptr<RTCDesktopCapturer> desktop_capturer =
-      base_->desktop_device_->CreateDesktopCapturer(source, show_cursor);
+      base_->desktop_device_->CreateDesktopCapturerWithOptions(source, options);
 
   if (!desktop_capturer.get()) {
     result->Error("Bad Arguments", "CreateDesktopCapturer failed!");
