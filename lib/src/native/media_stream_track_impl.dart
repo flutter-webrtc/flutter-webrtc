@@ -11,7 +11,11 @@ import 'utils.dart';
 class MediaStreamTrackNative extends MediaStreamTrack {
   MediaStreamTrackNative(this._trackId, this._label, this._kind, this._enabled,
       this._peerConnectionId,
-      [this.settings_ = const {}]);
+      [this.settings_ = const {}]) {
+    if (_peerConnectionId == 'local') {
+      (_localTracks[_trackId] ??= []).add(this);
+    }
+  }
 
   factory MediaStreamTrackNative.fromMap(
       Map<dynamic, dynamic> map, String peerConnectionId) {
@@ -27,6 +31,21 @@ class MediaStreamTrackNative extends MediaStreamTrack {
   bool _enabled;
 
   bool _muted = false;
+
+  /// Local tracks by id, for the platform's track events. One id can have
+  /// more than one object (a stream's track list is rebuilt when read again).
+  static final Map<String, List<MediaStreamTrackNative>> _localTracks = {};
+
+  /// The platform says a local track's source stopped giving data (muted:
+  /// on Android another app took the camera, e.g. face unlock on a locked
+  /// screen) or gives it again: [onMute] / [onUnMute], as a browser does.
+  static void sourceMuteChanged(String trackId, bool muted) {
+    for (final track in List.of(_localTracks[trackId] ?? const [])) {
+      if (track._muted == muted) continue;
+      track._muted = muted;
+      muted ? track.onMute?.call() : track.onUnMute?.call();
+    }
+  }
 
   String get peerConnectionId => _peerConnectionId;
 
@@ -124,6 +143,7 @@ class MediaStreamTrackNative extends MediaStreamTrack {
 
   @override
   Future<void> stop() async {
+    _localTracks.remove(_trackId);
     await WebRTC.invokeMethod(
       'trackDispose',
       <String, dynamic>{'trackId': _trackId},
