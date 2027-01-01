@@ -7,10 +7,11 @@ import 'utils.dart';
 
 class RTCRtpReceiverNative extends RTCRtpReceiver {
   RTCRtpReceiverNative(
-      this._id, this._track, this._parameters, this._peerConnectionId);
+      this._id, this._track, this._parameters, this._peerConnectionId,
+      {this.transceiverId});
 
   factory RTCRtpReceiverNative.fromMap(Map<dynamic, dynamic> map,
-      {required String peerConnectionId}) {
+      {required String peerConnectionId, String? transceiverId}) {
     // The native side sends an empty map for a receiver without a track, for
     // example the receiver of a stopped transceiver on desktop.
     Map<dynamic, dynamic>? trackMap = map['track'];
@@ -19,7 +20,8 @@ class RTCRtpReceiverNative extends RTCRtpReceiver {
         : null;
     var parameters = RTCRtpParameters.fromMap(map['rtpParameters']);
     return RTCRtpReceiverNative(
-        map['receiverId'], track, parameters, peerConnectionId);
+        map['receiverId'], track, parameters, peerConnectionId,
+        transceiverId: transceiverId);
   }
 
   static List<RTCRtpReceiverNative> fromMaps(List<dynamic> map,
@@ -73,4 +75,8 @@ class RTCRtpReceiverNative extends RTCRtpReceiver {
   String get receiverId => _id;
 
   String get peerConnectionId => _peerConnectionId;
+
+  /// The transceiver this receiver came with, if known. Receivers of one track on
+  /// two transceivers share their id, so a frame cryptor finds its receiver by this instead.
+  final String? transceiverId;
 }

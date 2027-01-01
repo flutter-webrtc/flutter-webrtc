@@ -3,13 +3,16 @@ package com.cloudwebrtc.webrtc;
 import android.util.Log;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 
 import org.webrtc.FrameCryptor;
 import org.webrtc.FrameCryptorAlgorithm;
 import org.webrtc.FrameCryptorFactory;
 import org.webrtc.FrameCryptorKeyProvider;
 import org.webrtc.FrameCryptorKeyDerivationAlgorithm;
+import org.webrtc.PeerConnectionFactory;
 import org.webrtc.RtpReceiver;
+import org.webrtc.RtpTransceiver;
 import org.webrtc.RtpSender;
 
 import java.util.ArrayList;
@@ -102,13 +105,74 @@ public class FlutterRTCFrameCryptor {
         }
     }
 
+    interface ResolvedReceiver {
+        @Nullable
+        FrameCryptor createFrameCryptor(
+                PeerConnectionFactory factory,
+                String participantId,
+                FrameCryptorAlgorithm algorithm,
+                FrameCryptorKeyProvider keyProvider);
+    }
+
+    static final class ResolvedTransceiver {
+        @Nullable final ResolvedReceiver receiver;
+
+        ResolvedTransceiver(@Nullable ResolvedReceiver receiver) {
+            this.receiver = receiver;
+        }
+    }
+
+    interface ReceiverLookup {
+        @Nullable
+        ResolvedTransceiver findTransceiver(PeerConnectionObserver pco, String transceiverId);
+
+        @Nullable
+        ResolvedReceiver findReceiver(PeerConnectionObserver pco, String receiverId);
+    }
+
+    @Nullable
+    private static ResolvedReceiver wrapReceiver(@Nullable RtpReceiver receiver) {
+        if (receiver == null) {
+            return null;
+        }
+        return (factory, participantId, algorithm, keyProvider) ->
+                FrameCryptorFactory.createFrameCryptorForRtpReceiver(
+                        factory, receiver, participantId, algorithm, keyProvider);
+    }
+
+    private static final ReceiverLookup DEFAULT_RECEIVER_LOOKUP = new ReceiverLookup() {
+        @Override
+        @Nullable
+        public ResolvedTransceiver findTransceiver(
+                PeerConnectionObserver pco, String transceiverId) {
+            RtpTransceiver transceiver = pco.getRtpTransceiverById(transceiverId);
+            if (transceiver == null) {
+                return null;
+            }
+            return new ResolvedTransceiver(wrapReceiver(transceiver.getReceiver()));
+        }
+
+        @Override
+        @Nullable
+        public ResolvedReceiver findReceiver(PeerConnectionObserver pco, String receiverId) {
+            return wrapReceiver(pco.getRtpReceiverById(receiverId));
+        }
+    };
+
     private static final String TAG = "FlutterRTCFrameCryptor";
-    private final Map<String, FrameCryptor> frameCryptos = new HashMap<>();
-    private final Map<String, FrameCryptorStateObserver> frameCryptoObservers = new HashMap<>();
-    private final Map<String, FrameCryptorKeyProvider> keyProviders = new HashMap<>();
+    final Map<String, FrameCryptor> frameCryptos = new HashMap<>();
+    final Map<String, FrameCryptorStateObserver> frameCryptoObservers = new HashMap<>();
+    final Map<String, FrameCryptorKeyProvider> keyProviders = new HashMap<>();
     private final StateProvider stateProvider;
+    private final ReceiverLookup receiverLookup;
+
     public FlutterRTCFrameCryptor(StateProvider stateProvider) {
+        this(stateProvider, DEFAULT_RECEIVER_LOOKUP);
+    }
+
+    FlutterRTCFrameCryptor(StateProvider stateProvider, ReceiverLookup receiverLookup) {
         this.stateProvider = stateProvider;
+        this.receiverLookup = receiverLookup;
     }
     public boolean handleMethodCall(MethodCall call, @NonNull Result result) {
         String method_name = call.method;
@@ -204,17 +268,51 @@ public class FlutterRTCFrameCryptor {
             ConstraintsMap paramsResult = new ConstraintsMap();
             paramsResult.putString("frameCryptorId", frameCryptorId);
             result.success(paramsResult.toMap());
-        } else if(type.equals("receiver")) {
-            RtpReceiver rtpReceiver = pco.getRtpReceiverById(rtpReceiverId);
+        } else if (type.equals("receiver")) {
+            // By transceiver if known: two receivers (one track on two transceivers) can share an id.
+            String rtpTransceiverId = (String) params.get("rtpTransceiverId");
+            ResolvedReceiver rtpReceiver;
+            if (rtpTransceiverId != null && !rtpTransceiverId.isEmpty()) {
+                ResolvedTransceiver rtpTransceiver =
+                        receiverLookup.findTransceiver(pco, rtpTransceiverId);
+                if (rtpTransceiver == null) {
+                    result.error(
+                            "frameCryptorFactoryCreateFrameCryptorFailed",
+                            "rtpTransceiver not found",
+                            null);
+                    return;
+                }
+                rtpReceiver = rtpTransceiver.receiver;
+            } else {
+                rtpReceiver =
+                        rtpReceiverId != null
+                                ? receiverLookup.findReceiver(pco, rtpReceiverId)
+                                : null;
+            }
+            if (rtpReceiver == null) {
+                result.error(
+                        "frameCryptorFactoryCreateFrameCryptorFailed",
+                        "rtpReceiver not found",
+                        null);
+                return;
+            }
 
-            FrameCryptor frameCryptor = FrameCryptorFactory.createFrameCryptorForRtpReceiver(stateProvider.getPeerConnectionFactory(),
-                    rtpReceiver,
+            FrameCryptor frameCryptor = rtpReceiver.createFrameCryptor(
+                    stateProvider.getPeerConnectionFactory(),
                     participantId,
                     frameCryptorAlgorithmFromInt(algorithm),
                     keyProvider);
+            if (frameCryptor == null) {
+                result.error(
+                        "frameCryptorFactoryCreateFrameCryptorFailed",
+                        "frameCryptor creation failed",
+                        null);
+                return;
+            }
             String frameCryptorId = UUID.randomUUID().toString();
             frameCryptos.put(frameCryptorId, frameCryptor);
-            FrameCryptorStateObserver observer = new FrameCryptorStateObserver(stateProvider.getMessenger(), frameCryptorId);
+            FrameCryptorStateObserver observer =
+                    new FrameCryptorStateObserver(stateProvider.getMessenger(), frameCryptorId);
             frameCryptor.setObserver(observer);
             frameCryptoObservers.put(frameCryptorId, observer);
             ConstraintsMap paramsResult = new ConstraintsMap();
