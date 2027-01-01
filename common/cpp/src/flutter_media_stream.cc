@@ -650,17 +650,16 @@ void FlutterMediaStream::MediaStreamTrackDispose(
     for (auto track : video_tracks.std_vector()) {
       if (track->id().std_string() == track_id) {
         stream->RemoveTrack(track);
-
-        if (base_->video_capturers_.find(track_id) !=
-            base_->video_capturers_.end()) {
-          auto video_capture = base_->video_capturers_[track_id];
-          if (video_capture->CaptureStarted()) {
-            video_capture->StopCapture();
-          }
-          base_->video_capturers_.erase(track_id);
-        }
       }
     }
+  }
+  // Outside the loop: removeTrack may have taken the track out of its stream.
+  auto capturer = base_->video_capturers_.find(track_id);
+  if (capturer != base_->video_capturers_.end()) {
+    if (capturer->second->CaptureStarted()) {
+      capturer->second->StopCapture();
+    }
+    base_->video_capturers_.erase(capturer);
   }
   base_->RemoveMediaTrackForId(track_id);
   result->Success();
